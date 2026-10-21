@@ -186,7 +186,7 @@ class DatabaseManager:
     def insert_event(self, event_data: Dict[str, Any]) -> bool:
         """Them mot su kien vi pham moi vao bang events."""
         query = """
-        INSERT OR IGNORE INTO events (
+        INSERT OR REPLACE INTO events (
             event_id, camera_id, location, zone_id, violation_type, violation_name,
             date, start_second, end_second, duration_seconds, start_timestamp,
             end_timestamp, severity, evidence_image, description, status

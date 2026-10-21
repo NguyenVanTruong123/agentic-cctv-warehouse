@@ -142,7 +142,7 @@ def get_events(camera_id: Optional[str] = None, date: Optional[str] = None):
 
         ev_id = ev.get("event_id", "")
         ev_video_url = ""
-        if ev_id == "EVT-20261021-001":
+        if ev_id in ["EVT-20261021-001", "EVT-20261021-002"]:
             ev_video_url = "/storage/cctv_videos/hanh_lang_thoat_hiem_preview_2.mp4"
         elif ev_id == "EVT-20261020-003":
             ev_video_url = "/storage/cctv_videos/hanh_lang_thoat_hiem_preview_1.mp4"
@@ -166,6 +166,9 @@ def get_events(camera_id: Optional[str] = None, date: Optional[str] = None):
             "videoUrl": ev_video_url,
             "description": ev.get("description", "")
         })
+    return formatted
+
+
 class UpdateEventStatusRequest(BaseModel):
     status: str
 
@@ -301,7 +304,7 @@ def handle_chat(req: ChatRequest):
 
                 # Xác định đúng tệp video tương ứng của sự kiện đó
                 ev_video_url = ""
-                if ev_id == "EVT-20261021-001":
+                if ev_id in ["EVT-20261021-001", "EVT-20261021-002"]:
                     ev_video_url = "/storage/cctv_videos/hanh_lang_thoat_hiem_preview_2.mp4"
                 elif ev_id == "EVT-20261020-003":
                     ev_video_url = "/storage/cctv_videos/hanh_lang_thoat_hiem_preview_1.mp4"

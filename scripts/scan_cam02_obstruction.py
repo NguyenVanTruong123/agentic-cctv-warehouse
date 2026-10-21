@@ -28,14 +28,14 @@ def scan_video_session(
     video_path: str,
     date_str: str,
     start_time_str: str,
-    event_id: str,
+    event_id_prefix: str,
     polygon_pts: np.ndarray,
     cam_info: dict,
     evidence_dir: Path
 ):
     if not os.path.exists(video_path):
         print(f"[ERROR] Video {video_path} khong ton tai!")
-        return None
+        return []
 
     cap = cv2.VideoCapture(video_path)
     fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
@@ -51,10 +51,8 @@ def scan_video_session(
     current_sec = 0
     frame_idx = 0
 
-    violating_seconds = []
-    best_frame = None
-    best_boxes = []
-    max_box_area = 0
+    detections_by_sec = {}
+    OBSTACLE_CLASSES = ["chair", "couch", "box", "suitcase", "backpack", "bench", "bed"]
 
     while frame_idx < total_frames:
         cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
@@ -63,14 +61,10 @@ def scan_video_session(
             break
 
         current_time = base_time + timedelta(seconds=current_sec)
-        time_str = current_time.strftime("%H:%M:%S")
 
-        # Nhan dien vat the bang YOLOv8 (ho tro chair, box, suitcase, couch...)
+        # Nhan dien vat the bang YOLOv8
         results = model(frame, conf=0.35, verbose=False)
         frame_violations = []
-
-        # Danh sach cac loai vat the xem la vat can loi thoat hiem
-        OBSTACLE_CLASSES = ["chair", "couch", "box", "suitcase", "backpack", "bench", "bed"]
 
         for r in results:
             for b in r.boxes:
@@ -81,11 +75,8 @@ def scan_video_session(
                 bw, bh = x2 - x1, y2 - y1
 
                 if cls_name.lower() in OBSTACLE_CLASSES:
-                    # Lay tam vat the
                     cx = (x1 + x2) // 2
                     cy = int(y1 + bh * 0.65)
-
-                    # Kiem tra xem tam vat co nam trong polygon vung loi thoat hiem
                     inside_dist = cv2.pointPolygonTest(polygon_pts, (float(cx), float(cy)), False)
                     if inside_dist >= 0 and bw > 40 and bh > 40:
                         frame_violations.append({
@@ -97,79 +88,111 @@ def scan_video_session(
                         })
 
         if frame_violations:
-            violating_seconds.append(current_sec)
-            total_area = sum(v["area"] for v in frame_violations)
-            if total_area > max_box_area:
-                max_box_area = total_area
-                best_frame = frame.copy()
-                best_boxes = frame_violations
+            detections_by_sec[current_sec] = {
+                "frame": frame.copy(),
+                "violations": frame_violations,
+                "area": sum(v["area"] for v in frame_violations)
+            }
 
         frame_idx += step_frames
         current_sec += 1
 
     cap.release()
 
+    violating_seconds = sorted(list(detections_by_sec.keys()))
     if not violating_seconds:
         print(f"[INFO] Khong phat hien vat can trong vung thoat hiem tai video {video_path}.")
-        return None
+        return []
 
-    start_sec = violating_seconds[0]
-    end_sec = violating_seconds[-1]
-    duration = end_sec - start_sec + 1
+    # Thuật toán phân cụm sự kiện (Episode Clustering) với ngưỡng ngắt quãng gap > 5s
+    clusters = []
+    cur_cluster = [violating_seconds[0]]
+    for s in violating_seconds[1:]:
+        if s - cur_cluster[-1] > 5:
+            clusters.append(cur_cluster)
+            cur_cluster = [s]
+        else:
+            cur_cluster.append(s)
+    clusters.append(cur_cluster)
 
-    start_timestamp = (base_time + timedelta(seconds=start_sec)).strftime("%H:%M:%S")
-    end_timestamp = (base_time + timedelta(seconds=end_sec)).strftime("%H:%M:%S")
+    print(f"[CLUSTERING] Phat hien {len(clusters)} dot vi pham rieng biet trong video:")
 
-    print(f"[FOUND] Phat hien vat can chan loi thoat hiem:")
-    print(f"        Tu giay {start_sec} ({start_timestamp}) den giay {end_sec} ({end_timestamp}) | Thoi luong: {duration}s")
+    events_out = []
+    for c_idx, c_secs in enumerate(clusters, 1):
+        start_sec = c_secs[0]
+        end_sec = c_secs[-1]
+        duration = end_sec - start_sec + 1
+        start_timestamp = (base_time + timedelta(seconds=start_sec)).strftime("%H:%M:%S")
+        end_timestamp = (base_time + timedelta(seconds=end_sec)).strftime("%H:%M:%S")
 
-    # Ve anh bang chung Evidence
-    annotated = best_frame.copy() if best_frame is not None else np.zeros((720, 1280, 3), dtype=np.uint8)
+        # Quy dinh ma su kien
+        if len(clusters) == 1 and event_id_prefix.count("-") >= 2:
+            evt_id = event_id_prefix
+        else:
+            base_id = event_id_prefix.rsplit("-", 1)[0] if (event_id_prefix.count("-") >= 2) else event_id_prefix
+            evt_id = f"{base_id}-{c_idx:03d}"
 
-    # 1. Overlay to do vung nguy hiem loi thoat hiem
-    overlay = annotated.copy()
-    cv2.fillPoly(overlay, [polygon_pts], (0, 0, 220))
-    cv2.addWeighted(overlay, 0.35, annotated, 0.65, 0, annotated)
-    cv2.polylines(annotated, [polygon_pts], isClosed=True, color=(0, 0, 255), thickness=3)
+        # Xac dinh trang thai: neu sau do vat can duoc lay ra (gap lon hoac con nhieu thoi gian den het video ma sach)
+        is_last = (c_idx == len(clusters))
+        seconds_left_after_end = duration_sec - end_sec
+        if not is_last or seconds_left_after_end > 10:
+            status = "RESOLVED"
+            desc_status = "Đã được giải tỏa di dời"
+        else:
+            status = "UNRESOLVED"
+            desc_status = "Tái phạm, chưa giải tỏa"
 
-    # 2. Ve Bounding box khoanh do vat can
-    for item in best_boxes:
-        x1, y1, x2, y2 = item["bbox"]
-        cv2.rectangle(annotated, (x1, y1), (x2, y2), (0, 0, 255), 3)
-        label = f"VAT CAN PCCC: {item['class_name'].upper()} {item['conf']*100:.0f}%"
-        cv2.rectangle(annotated, (x1, max(0, y1 - 28)), (x1 + 320, max(0, y1)), (0, 0, 200), -1)
-        cv2.putText(annotated, label, (x1 + 6, max(0, y1 - 8)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2)
+        print(f"  -> Dot {c_idx} [{evt_id}]: {start_sec}s ({start_timestamp}) -> {end_sec}s ({end_timestamp}) | Dai: {duration}s | TT: {status}")
 
-    # 3. Top Banner OSD
-    cv2.rectangle(annotated, (0, 0), (annotated.shape[1], 46), (15, 15, 15), -1)
-    banner_text = f"[CAM-02] CANH BAO: VAT CAN CHAN HANH LANG THOAT HIEM PCCC | NGAY {date_str} - {start_timestamp}"
-    cv2.putText(annotated, banner_text, (20, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 0, 255), 2)
+        # Tim frame ro net nhat trong dot nay
+        best_sec = max(c_secs, key=lambda s: detections_by_sec[s]["area"])
+        best_data = detections_by_sec[best_sec]
+        best_frame = best_data["frame"].copy()
+        best_boxes = best_data["violations"]
 
-    evidence_rel_path = f"storage/evidence/{event_id}.jpg"
-    evidence_abs_path = PROJECT_ROOT / evidence_rel_path
-    cv2.imwrite(str(evidence_abs_path), annotated)
-    print(f"[EVIDENCE] Da xuat anh bang chung: {evidence_rel_path}")
+        # Ve anh bang chung
+        annotated = best_frame
+        overlay = annotated.copy()
+        cv2.fillPoly(overlay, [polygon_pts], (0, 0, 220))
+        cv2.addWeighted(overlay, 0.35, annotated, 0.65, 0, annotated)
+        cv2.polylines(annotated, [polygon_pts], isClosed=True, color=(0, 0, 255), thickness=3)
 
-    event_data = {
-        "event_id": event_id,
-        "camera_id": "CAM-02",
-        "location": cam_info.get("location", "Nhà Kho Thông Minh - Tuyến Hành Lang Thoát Hiểm Tầng 1"),
-        "zone_id": "ZONE_EMERGENCY_EXIT",
-        "violation_type": "EMERGENCY_EXIT_OBSTRUCTION",
-        "violation_name": "Vật cản chắn lối thoát hiểm PCCC",
-        "date": date_str,
-        "start_second": int(start_sec),
-        "end_second": int(end_sec),
-        "start_timestamp": start_timestamp,
-        "end_timestamp": end_timestamp,
-        "severity": "CRITICAL",
-        "evidence_image": evidence_rel_path,
-        "duration_seconds": int(duration),
-        "description": f"Phát hiện vật cản (kiện hàng/thùng carton) chiếm dụng hành lang thoát hiểm PCCC trong {duration} giây (từ {start_timestamp} đến {end_timestamp})",
-        "status": "UNRESOLVED"
-    }
+        for item in best_boxes:
+            x1, y1, x2, y2 = item["bbox"]
+            cv2.rectangle(annotated, (x1, y1), (x2, y2), (0, 0, 255), 3)
+            label = f"VAT CAN PCCC: {item['class_name'].upper()} {item['conf']*100:.0f}%"
+            cv2.rectangle(annotated, (x1, max(0, y1 - 28)), (x1 + 320, max(0, y1)), (0, 0, 200), -1)
+            cv2.putText(annotated, label, (x1 + 6, max(0, y1 - 8)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2)
 
-    return event_data
+        cv2.rectangle(annotated, (0, 0), (annotated.shape[1], 46), (15, 15, 15), -1)
+        banner_text = f"[CAM-02] CANH BAO: VAT CAN CHAN HANH LANG PCCC (LAN {c_idx}) | {date_str} - {start_timestamp}"
+        cv2.putText(annotated, banner_text, (20, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 0, 255), 2)
+
+        evidence_rel_path = f"storage/evidence/{evt_id}.jpg"
+        evidence_abs_path = PROJECT_ROOT / evidence_rel_path
+        cv2.imwrite(str(evidence_abs_path), annotated)
+        print(f"     [EVIDENCE] Da xuat anh: {evidence_rel_path}")
+
+        events_out.append({
+            "event_id": evt_id,
+            "camera_id": "CAM-02",
+            "location": cam_info.get("location", "Nhà Kho Thông Minh - Tuyến Hành Lang Thoát Hiểm Tầng 1"),
+            "zone_id": "ZONE_EMERGENCY_EXIT",
+            "violation_type": "EMERGENCY_EXIT_OBSTRUCTION",
+            "violation_name": "Vật cản chắn lối thoát hiểm PCCC",
+            "date": date_str,
+            "start_second": int(start_sec),
+            "end_second": int(end_sec),
+            "start_timestamp": start_timestamp,
+            "end_timestamp": end_timestamp,
+            "severity": "CRITICAL",
+            "evidence_image": evidence_rel_path,
+            "duration_seconds": int(duration),
+            "description": f"Phát hiện vật cản chiếm dụng hành lang thoát hiểm PCCC (Lần {c_idx}: {start_timestamp} -> {end_timestamp}, kéo dài {duration}s - {desc_status})",
+            "status": status
+        })
+
+    return events_out
 
 
 def main():
@@ -185,7 +208,6 @@ def main():
     polygon_pts = np.array(cam_02["danger_zones"][0]["polygon"], dtype=np.int32)
     print(f"[INFO] Toa do vung loi thoat hiem CAM-02:\n{polygon_pts.tolist()}")
 
-    # Khoi tao model YOLOv8 (ho tro day du chair, suitcase, couch...)
     model_path = PROJECT_ROOT / "yolov8n.pt"
     print(f"[INFO] Dang khoi tao mo hinh YOLO tu {model_path}...")
     model = YOLO(str(model_path))
@@ -204,24 +226,24 @@ def main():
             "video_path": "data/videos/vat_can_chan_duong_di_thoat_hiem_2.mp4",
             "date": "2026-10-21",
             "start_time": "14:15:00",
-            "event_id": "EVT-20261021-001"
+            "event_id": "EVT-20261021"
         }
     ]
 
     new_events = []
     for s in sessions:
-        ev = scan_video_session(
+        ev_list = scan_video_session(
             model=model,
             video_path=str(PROJECT_ROOT / s["video_path"]),
             date_str=s["date"],
             start_time_str=s["start_time"],
-            event_id=s["event_id"],
+            event_id_prefix=s["event_id"],
             polygon_pts=polygon_pts,
             cam_info=cam_02,
             evidence_dir=evidence_dir
         )
-        if ev:
-            new_events.append(ev)
+        if ev_list:
+            new_events.extend(ev_list)
 
     if new_events:
         print("\n=========================================================")
@@ -230,7 +252,7 @@ def main():
         # 1. Cap nhat vao Database SQLite
         for ev in new_events:
             db_manager.insert_event(ev)
-            print(f"  -> Da ghi vao Database SQLite: {ev['event_id']} ({ev['date']} | {ev['start_timestamp']})")
+            print(f"  -> Da ghi vao Database SQLite: {ev['event_id']} ({ev['date']} | {ev['start_timestamp']} | {ev['status']})")
 
         # 2. Dong bo vao file storage/events/events.json
         events_json_path = PROJECT_ROOT / "storage" / "events" / "events.json"
@@ -242,13 +264,12 @@ def main():
             except Exception:
                 existing_events = []
 
-        existing_ids = {e["event_id"] for e in existing_events}
-        for ev in new_events:
-            if ev["event_id"] not in existing_ids:
-                existing_events.append(ev)
+        # Giu lai cac su kien cua cac camera khac (VD CAM-03)
+        other_cam_events = [e for e in existing_events if e.get("camera_id") != "CAM-02"]
+        final_events = other_cam_events + new_events
 
         with open(events_json_path, "w", encoding="utf-8") as f:
-            json.dump(existing_events, f, ensure_ascii=False, indent=2)
+            json.dump(final_events, f, ensure_ascii=False, indent=2)
         print(f"  -> Da dong bo vao file {events_json_path}")
         print("=========================================================")
 
