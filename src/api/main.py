@@ -272,62 +272,102 @@ def handle_chat(req: ChatRequest):
         seek_sec = None
         evidence_img = None
 
-        # Lấy thông tin chính xác từ Database cho các sự kiện đã được khóa mục tiêu
-        for ev_id in target_event_ids:
-            ev = db_manager.get_event_by_id(ev_id)
-            if not ev:
-                continue
+        # KIỂM TRA ĐIỀU KIỆN HIỂN THỊ ẢNH BẰNG CHỨNG / THẺ CHI TIẾT (TUÂN THỦ QUY TẮC NGƯỜI DÙNG)
+        # Chỉ hiển thị ảnh khi:
+        # 1. Trong câu trả lời của AI thực sự có cung cấp ảnh bằng chứng ('storage/evidence/')
+        # 2. Hoặc người dùng chủ động yêu cầu xem ảnh / bằng chứng / chi tiết / xác nhận muốn xử lý
+        user_msg_lower = user_msg.lower()
+        user_wants_details = any(k in user_msg_lower for k in [
+            "ảnh", "anh", "bằng chứng", "bang chung", "xử lý", "xu ly", "chi tiết", "chi tiet",
+            "có", "co", "ok", "được", "duoc", "tua", "xem", "evt-"
+        ])
+        has_evidence_in_reply = "storage/evidence/" in reply_text or "ảnh bằng chứng" in reply_text.lower()
+        should_render_evidence_cards = has_evidence_in_reply or user_wants_details
 
-            cur_seek = float(ev.get("start_second", 6.0))
-            cur_img = "/" + ev["evidence_image"].replace("\\", "/") if ev.get("evidence_image") else ""
+        if should_render_evidence_cards:
+            # Lấy thông tin chính xác từ Database cho các sự kiện đã được khóa mục tiêu
+            for ev_id in target_event_ids:
+                ev = db_manager.get_event_by_id(ev_id)
+                if not ev:
+                    continue
 
+                cur_seek = float(ev.get("start_second", 6.0))
+                cur_img = "/" + ev["evidence_image"].replace("\\", "/") if ev.get("evidence_image") else ""
+
+                if seek_sec is None:
+                    seek_sec = cur_seek
+                if evidence_img is None and cur_img:
+                    evidence_img = cur_img
+
+                # Xác định đúng tệp video tương ứng của sự kiện đó
+                ev_video_url = ""
+                if ev_id == "EVT-20261021-001":
+                    ev_video_url = "/storage/cctv_videos/hanh_lang_thoat_hiem_preview_2.mp4"
+                elif ev_id == "EVT-20261020-003":
+                    ev_video_url = "/storage/cctv_videos/hanh_lang_thoat_hiem_preview_1.mp4"
+                elif ev.get("camera_id") == "CAM-01":
+                    ev_video_url = "/storage/cctv_videos/vat_can_xe_nang_preview.mp4"
+                elif ev.get("camera_id") == "CAM-03":
+                    ev_video_url = "/storage/cctv_videos/dock_boc_do_preview.mp4"
+
+                matched_events.append({
+                    "id": ev["event_id"],
+                    "source": f"{ev['camera_id']} ({ev['violation_type']})",
+                    "time": cur_seek,
+                    "type": ev.get("violation_name", ev["violation_type"]),
+                    "level": ev.get("severity", "Cao"),
+                    "status": "Đã xử lý" if ev.get("status") in ["RESOLVED", "PROCESSED", "DONE"] else "Chưa xử lý",
+                    "evidenceUrl": cur_img,
+                    "videoUrl": ev_video_url,
+                    "description": ev.get("description", "")
+                })
+
+            # Neu trong cau tra loi co chua chuoi 'storage/evidence/'
+            if not evidence_img and "storage/evidence/" in reply_text:
+                import re
+                img_match = re.search(r"storage/evidence/[A-Za-z0-9_\-\.]+\.jpg", reply_text)
+                if img_match:
+                    evidence_img = "/" + img_match.group(0)
+
+            # Neu trong cau tra loi co giay tua video
             if seek_sec is None:
-                seek_sec = cur_seek
-            if evidence_img is None and cur_img:
-                evidence_img = cur_img
-
-            # Xác định đúng tệp video tương ứng của sự kiện đó
-            ev_video_url = ""
-            if ev_id == "EVT-20261021-001":
-                ev_video_url = "/storage/cctv_videos/hanh_lang_thoat_hiem_preview_2.mp4"
-            elif ev_id == "EVT-20261020-003":
-                ev_video_url = "/storage/cctv_videos/hanh_lang_thoat_hiem_preview_1.mp4"
-            elif ev.get("camera_id") == "CAM-01":
-                ev_video_url = "/storage/cctv_videos/vat_can_xe_nang_preview.mp4"
-            elif ev.get("camera_id") == "CAM-03":
-                ev_video_url = "/storage/cctv_videos/dock_boc_do_preview.mp4"
-
-            matched_events.append({
-                "id": ev["event_id"],
-                "source": f"{ev['camera_id']} ({ev['violation_type']})",
-                "time": cur_seek,
-                "type": ev.get("violation_name", ev["violation_type"]),
-                "level": ev.get("severity", "Cao"),
-                "status": "Đã xử lý" if ev.get("status") in ["RESOLVED", "PROCESSED", "DONE"] else "Chưa xử lý",
-                "evidenceUrl": cur_img,
-                "videoUrl": ev_video_url,
-                "description": ev.get("description", "")
-            })
-
-        # Neu trong cau tra loi co chua chuoi 'storage/evidence/'
-        if not evidence_img and "storage/evidence/" in reply_text:
-            import re
-            img_match = re.search(r"storage/evidence/[A-Za-z0-9_\-\.]+\.jpg", reply_text)
-            if img_match:
-                evidence_img = "/" + img_match.group(0)
-
-        # Neu trong cau tra loi co giay tua video
-        if seek_sec is None:
-            import re
-            sec_match = re.search(r"(?:giây|thứ)\s*(\d+)", reply_text)
-            if sec_match:
-                seek_sec = float(sec_match.group(1))
+                import re
+                sec_match = re.search(r"(?:giây|thứ)\s*(\d+)", reply_text)
+                if sec_match:
+                    seek_sec = float(sec_match.group(1))
 
         ev_video_target = None
         target_cam_id = req.active_camera
+
         if matched_events:
             ev_video_target = matched_events[0].get("videoUrl")
-            target_cam_id = matched_events[0].get("source", "").split()[0] or req.active_camera
+            ev_src = matched_events[0].get("source", "")
+            cam_m = re.search(r"CAM-\d+", ev_src, re.IGNORECASE)
+            if cam_m:
+                target_cam_id = cam_m.group(0).upper()
+            elif ev_src:
+                target_cam_id = ev_src.split()[0]
+        else:
+            # Neu matched_events rong, tim camera duoc nhac toi trong user_msg hoac reply_text
+            cam_match = re.search(r"CAM-(?:0)?([1-3])|cam\s*(?:0)?([1-3])|camera\s*(?:0)?([1-3])", user_msg, re.IGNORECASE)
+            if not cam_match:
+                cam_match = re.search(r"CAM-(?:0)?([1-3])", reply_text, re.IGNORECASE)
+            if cam_match:
+                num = next((g for g in cam_match.groups() if g is not None), "")
+                if not num:
+                    sub_m = re.search(r"[1-3]", cam_match.group(0))
+                    num = sub_m.group(0) if sub_m else ""
+                if num:
+                    target_cam_id = f"CAM-{int(num):02d}"
+
+        # Neu da xac dinh duoc target_cam_id ma chua co video_url thi lay mac dinh cua cam do
+        if not ev_video_target and target_cam_id:
+            if target_cam_id == "CAM-01":
+                ev_video_target = "/storage/cctv_videos/vat_can_xe_nang_preview.mp4"
+            elif target_cam_id == "CAM-02":
+                ev_video_target = "/storage/cctv_videos/hanh_lang_thoat_hiem_preview_2.mp4"
+            elif target_cam_id == "CAM-03":
+                ev_video_target = "/storage/cctv_videos/dock_boc_do_preview.mp4"
 
         return ChatResponse(
             status="success",

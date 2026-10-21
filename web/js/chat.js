@@ -263,6 +263,13 @@ async function sendMessage() {
       targetSec = data.events[0].time;
     }
 
+    // TỰ ĐỘNG HÓA VỚI CCTV WEB PLAYER (Kích hoạt ngay khi AI tìm thấy kết quả)
+    if (targetSec !== null && targetCam) {
+      seekTo(targetCam, targetSec, targetVid);
+    } else if (targetCam && targetCam !== state.selectedCam) {
+      selectCamera(targetCam);
+    }
+
     // Hiển thị tin nhắn trả lời từ LangGraph Agent với hiệu ứng Streaming
     addMessage('bot', data.reply, {
       sim: false,
@@ -271,7 +278,7 @@ async function sendMessage() {
       stream: true,
       onDone: () => {
         setBotStatus('Hoàn thành', 'done');
-        // TỰ ĐỘNG HÓA VỚI CCTV WEB PLAYER:
+        // Đảm bảo tua lại đúng thời điểm sau khi gõ xong tin nhắn
         if (targetSec !== null && targetCam) {
           seekTo(targetCam, targetSec, targetVid);
         }

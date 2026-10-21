@@ -225,6 +225,7 @@ class DatabaseManager:
         camera_id: Optional[str] = None,
         date: Optional[str] = None,
         violation_type: Optional[str] = None,
+        status: Optional[str] = None,
         start_time: Optional[str] = None,
         end_time: Optional[str] = None,
         limit: int = 50
@@ -244,6 +245,10 @@ class DatabaseManager:
         if violation_type:
             conditions.append("violation_type = :violation_type")
             params["violation_type"] = violation_type
+
+        if status:
+            conditions.append("status = :status")
+            params["status"] = status
 
         if start_time:
             conditions.append("start_timestamp >= :start_time")

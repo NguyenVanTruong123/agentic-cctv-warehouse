@@ -16,6 +16,7 @@ def query_safety_events(
     camera_id: Optional[str] = None,
     date: Optional[str] = None,
     violation_type: Optional[str] = None,
+    status: Optional[str] = None,
     start_time: Optional[str] = None,
     end_time: Optional[str] = None,
     limit: int = 10
@@ -25,13 +26,9 @@ def query_safety_events(
     
     Tham so:
       - camera_id: Ma camera can loc (VD: 'CAM-01' xe nang, 'CAM-02' hanh lang thoat hiem, 'CAM-03' dock boc do). De trong de tim toan bo.
-      - date: Ngay dien ra su kien theo dinh dang YYYY-MM-DD (VD: '2026-10-20', '2026-10-21').
-      - violation_type: Ma loai vi pham cu the:
-          + 'EMERGENCY_EXIT_OBSTRUCTION': Vat can chan loi thoat hiem PCCC (dac trung cua CAM-02).
-          + 'PATHWAY_OBSTRUCTION': Vat can chan lan xe nang (CAM-01).
-          + 'DANGER_ZONE_INTRUSION': Nguoi di vao lan cam/xe nang (CAM-03).
-          + 'UNIFORM_PPE_VIOLATION': Khong mang do bao ho PPE.
-          (Luu y: Co the de None neu muon tim tat ca vi pham tren camera do).
+      - date: Ngay dien ra su kien theo dinh dang YYYY-MM-DD (VD: '2026-10-21'). BAT BUOC phai co yeu to thoi gian tu nguoi dung, khong tu doan ngay.
+      - violation_type: Ma loai vi pham cu the (VD: 'EMERGENCY_EXIT_OBSTRUCTION', 'PATHWAY_OBSTRUCTION', 'DANGER_ZONE_INTRUSION').
+      - status: Trang thai vi pham: 'UNRESOLVED' (chua xu ly) hoac 'RESOLVED' (da xu ly). Mac dinh nen loc 'UNRESOLVED' tru khi nguoi dung hoi vi pham da xu ly.
       - start_time: Gio bat dau theo dinh dang HH:MM:SS (VD: '14:00:00').
       - end_time: Gio ket thuc theo dinh dang HH:MM:SS (VD: '15:00:00').
       - limit: So luong ban ghi toi da (mac dinh 10).
@@ -47,6 +44,7 @@ def query_safety_events(
         camera_id=camera_id,
         date=date,
         violation_type=target_vt,
+        status=status,
         start_time=start_time,
         end_time=end_time,
         limit=limit
@@ -63,15 +61,35 @@ def query_safety_events(
             limit=limit
         )
 
+    # Kiem tra xem camera nay co su kien qua khu nao chua xu ly khong de bao cho LLM biet nhac nho o cuoi cau
+    past_unresolved = []
+    if camera_id and date:
+        past_events = db_manager.query_events(camera_id=camera_id, status="UNRESOLVED", limit=3)
+        for pe in past_events:
+            if pe.get("date") and pe["date"] < date:
+                past_unresolved.append({
+                    "event_id": pe["event_id"],
+                    "violation_name": pe.get("violation_name", pe.get("violation_type")),
+                    "date": pe["date"],
+                    "status": "UNRESOLVED"
+                })
+
     if not events:
         filter_desc = []
         if camera_id: filter_desc.append(f"camera {camera_id}")
         if date: filter_desc.append(f"ngay {date}")
         if target_vt: filter_desc.append(f"loai {target_vt}")
         ctx = " ".join(filter_desc) if filter_desc else "toan bo he thong"
-        return f"Khong tim thay su kien vi pham nao phu hop voi {ctx} trong co so du lieu."
+        msg = f"Khong tim thay su kien vi pham nao phu hop voi {ctx} trong co so du lieu."
+        if past_unresolved:
+            reminders_str = "; ".join([f"{p['event_id']} ({p['violation_name']} ngay {p['date']})" for p in past_unresolved])
+            msg += f" (Luu y he thong: tren camera nay co su kien qua khu van CHUA XU LY: {reminders_str}. Hay nhac nho quan doc 1 chut o cuoi cau de hoi y kien xem co muon xu ly khong, khong gui anh)."
+        return msg
 
-    return json.dumps(events, ensure_ascii=False, indent=2)
+    result_payload = {"events": events}
+    if past_unresolved:
+        result_payload["note_past_unresolved"] = past_unresolved
+    return json.dumps(result_payload, ensure_ascii=False, indent=2)
 
 
 @tool
