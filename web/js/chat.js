@@ -212,8 +212,122 @@ function buildResultCard(e, code) {
   });
   actionRow.appendChild(bToggle);
 
+  // Nút Yêu cầu giải tỏa khẩn cấp qua Email (Operational Dispatch)
+  const bDispatch = makeEl('button', 'btn btn-sm btn-warning', '📧 YÊU CẦU GIẢI TỎA');
+  bDispatch.type = 'button';
+  bDispatch.title = 'Soạn email yêu cầu giải tỏa hiện trường gửi Tổ trưởng';
+  bDispatch.addEventListener('click', async () => {
+    bDispatch.disabled = true;
+    try {
+      toast('Đang soạn thảo email yêu cầu giải tỏa...', 'info');
+      const res = await fetch('/api/v1/dispatch/draft', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ event_id: e.id })
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const draftData = await res.json();
+      renderDispatchPreviewCard(draftData);
+    } catch (err) {
+      toast('Lỗi tạo bản thảo email: ' + err.message, 'error');
+    } finally {
+      bDispatch.disabled = false;
+    }
+  });
+  actionRow.appendChild(bDispatch);
+
   card.appendChild(actionRow);
   return card;
+}
+
+
+/* Hiển thị thẻ xác nhận bản thảo email trước khi gửi thật qua Gmail SMTP */
+function renderDispatchPreviewCard(draft) {
+  const box = makeEl('div', 'msg msg-assistant');
+  box.style.border = '2px solid #f59e0b';
+  box.style.background = '#181b20';
+  box.style.borderRadius = '6px';
+  box.style.padding = '14px';
+  box.style.marginTop = '10px';
+
+  const title = makeEl('div', '', '🚨 BẢN THẢO EMAIL YÊU CẦU GIẢI TỎA HIỆN TRƯỜNG');
+  title.style.fontWeight = 'bold';
+  title.style.color = '#f59e0b';
+  title.style.marginBottom = '10px';
+  title.style.fontSize = '14px';
+  box.appendChild(title);
+
+  const dl = makeEl('dl');
+  dl.style.fontSize = '12.5px';
+  dl.style.margin = '0 0 10px 0';
+  [
+    ['Người nhận', draft.recipient + ` (${draft.supervisor_name || 'Tổ trưởng'})`],
+    ['Tiêu đề', draft.subject],
+    ['Sự kiện', `${draft.event_id} (${draft.camera_id})`]
+  ].forEach(([k, v]) => {
+    dl.appendChild(makeEl('dt', '', k));
+    dl.appendChild(makeEl('dd', '', v));
+  });
+  box.appendChild(dl);
+
+  if (draft.evidence_url) {
+    const img = makeEl('img');
+    img.src = draft.evidence_url;
+    img.style.maxWidth = '100%';
+    img.style.maxHeight = '160px';
+    img.style.objectFit = 'cover';
+    img.style.borderRadius = '4px';
+    img.style.border = '1px solid #ef4444';
+    img.style.marginBottom = '10px';
+    box.appendChild(img);
+  }
+
+  const promptText = makeEl('div', '', '👉 Quản đốc có xác nhận GỬI EMAIL THẬT đến địa chỉ trên không?');
+  promptText.style.fontWeight = '600';
+  promptText.style.marginBottom = '12px';
+  promptText.style.color = '#e2e8f0';
+  box.appendChild(promptText);
+
+  const actRow = makeEl('div', 'row');
+  actRow.style.gap = '8px';
+
+  const bSend = makeEl('button', 'btn btn-sm btn-primary', '🚀 XÁC NHẬN GỬI THẬT (GMAIL SMTP)');
+  const bCancel = makeEl('button', 'btn btn-sm btn-danger', '❌ HỦY BỎ');
+
+  bSend.addEventListener('click', async () => {
+    bSend.disabled = true;
+    bCancel.disabled = true;
+    bSend.textContent = '⏳ ĐANG KẾT NỐI GMAIL SMTP...';
+    try {
+      const res = await fetch('/api/v1/dispatch/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ event_id: draft.event_id, recipient: draft.recipient })
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      promptText.innerHTML = `<span style="color: #10b981; font-weight: bold;">✅ ${data.message} (Lúc: ${data.sent_at})</span>`;
+      actRow.remove();
+      toast('Đã gửi email khẩn cấp thành công qua Gmail!', 'success');
+    } catch (err) {
+      toast('Lỗi gửi email: ' + err.message, 'error');
+      bSend.disabled = false;
+      bCancel.disabled = false;
+      bSend.textContent = '🚀 THỬ GỬI LẠI';
+    }
+  });
+
+  bCancel.addEventListener('click', () => {
+    box.remove();
+    toast('Đã hủy gửi email.', 'info');
+  });
+
+  actRow.appendChild(bSend);
+  actRow.appendChild(bCancel);
+  box.appendChild(actRow);
+
+  el.messages.appendChild(box);
+  el.messages.scrollTop = el.messages.scrollHeight;
 }
 
 

@@ -53,6 +53,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn-primary:hover:not(:disabled) { background: #4be0a0; border-color: #4be0a0; }
 .btn-danger { border-color: #6b3436; color: #ff8486; }
 .btn-danger:hover:not(:disabled) { border-color: var(--alert); }
+.btn-warning { background: #f59e0b; border-color: #f59e0b; color: #08130F; font-weight: 700; }
+.btn-warning:hover:not(:disabled) { background: #fbbf24; border-color: #fbbf24; }
 .btn-wide { width: 100%; padding: 12px; margin-top: 14px; }
 .icon-btn { background: none; border: 1px solid var(--line); border-radius: 3px; width: 30px; height: 30px; cursor: pointer; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }

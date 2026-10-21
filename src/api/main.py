@@ -202,6 +202,91 @@ def update_event_status_api(event_id: str, req: UpdateEventStatusRequest):
     }
 
 
+# ==============================================================================
+# DISPATCH EMAIL ENDPOINTS (YÊU CẦU GIẢI TỎA HIỆN TRƯỜNG KHẨN CẤP)
+# ==============================================================================
+from src.services.email_service import email_service
+
+
+class DispatchDraftRequest(BaseModel):
+    event_id: str
+    recipient: Optional[str] = None
+    subject: Optional[str] = None
+    message: Optional[str] = None
+    note: Optional[str] = None
+
+
+class DispatchSendRequest(BaseModel):
+    event_id: str
+    recipient: Optional[str] = None
+    subject: Optional[str] = None
+    body_html: Optional[str] = None
+    body_text: Optional[str] = None
+    note: Optional[str] = None
+
+
+@app.post("/api/v1/dispatch/draft")
+def draft_dispatch_email_api(req: DispatchDraftRequest):
+    """Tao ban thao email yeu cau giai toa hien truong de quan doc kiem tra truoc khi gui."""
+    ev = db_manager.get_event_by_id(req.event_id)
+    if not ev:
+        raise HTTPException(status_code=404, detail=f"Khong tim thay su kien '{req.event_id}'")
+
+    draft = email_service.compose_dispatch_email(
+        event=ev,
+        recipient=req.recipient,
+        custom_subject=req.subject,
+        custom_message=req.message,
+        custom_note=req.note
+    )
+    img_url = "/" + ev["evidence_image"].replace("\\", "/") if ev.get("evidence_image") else ""
+    return {
+        "status": "draft_created",
+        "event_id": ev["event_id"],
+        "camera_id": ev["camera_id"],
+        "recipient": draft["recipient"],
+        "supervisor_name": draft["supervisor_name"],
+        "subject": draft["subject"],
+        "body_text": draft["body_text"],
+        "body_html": draft["body_html"],
+        "evidence_url": img_url
+    }
+
+
+@app.post("/api/v1/dispatch/send")
+def send_dispatch_email_api(req: DispatchSendRequest):
+    """Xac nhan va thuc su ban email dieu phoi khan cap qua Gmail SMTP."""
+    ev = db_manager.get_event_by_id(req.event_id)
+    if not ev:
+        raise HTTPException(status_code=404, detail=f"Khong tim thay su kien '{req.event_id}'")
+
+    draft = email_service.compose_dispatch_email(
+        event=ev,
+        recipient=req.recipient,
+        custom_note=req.note
+    )
+
+    res = email_service.send_email(
+        recipient=req.recipient or draft["recipient"],
+        subject=req.subject or draft["subject"],
+        body_html=req.body_html or draft["body_html"],
+        body_text=req.body_text or draft["body_text"],
+        evidence_path=draft["evidence_path"]
+    )
+
+    if not res.get("success"):
+        raise HTTPException(status_code=500, detail=f"Loi gui email: {res.get('error')}")
+
+    return {
+        "status": "sent",
+        "event_id": req.event_id,
+        "recipient": res["recipient"],
+        "sent_at": res["sent_at"],
+        "subject": res["subject"],
+        "message": f"Đã gửi email yêu cầu giải tỏa khẩn cấp tới {res['recipient']} thành công!"
+    }
+
+
 # Luu tru bo nho hoi thoai theo phien (Session Memory by thread_id)
 CHAT_SESSIONS: Dict[str, list] = {}
 

@@ -185,12 +185,119 @@ def update_safety_event_status(event_id: str, status: str) -> str:
         return f"Khong the cap nhat: Khong tim thay ma su kien '{clean_id}' trong co so du lieu."
 
 
+from src.services.email_service import email_service
+
+
+@tool
+def draft_dispatch_email(
+    camera_id: Optional[str] = "CAM-02",
+    event_id: Optional[str] = None,
+    email_subject: Optional[str] = None,
+    email_body: Optional[str] = None,
+    note: Optional[str] = None
+) -> str:
+    """
+    Soan thao ban xem truoc (Preview) cua Email yeu cau giai toa khan cap tai hien truong.
+    AI TRUC TIEP TU VIET:
+      - email_subject: Tieu de email do AI tu soan thao phu hop voi giong dieu va yeu cau cua Quan doc.
+      - email_body: Toan bo noi dung than bai thong diep chi dao do AI tu sang tac/soan thao theo dung ngu canh va chi dao cua Quan doc (VD: Nhẹ nhàng, gay gắt, thời hạn giải tỏa, yêu cầu báo cáo lại...).
+    
+    Tham so:
+      - camera_id: Ma camera can giai toa (VD: 'CAM-02').
+      - event_id: Ma su kien vi pham cu the neu co (VD: 'EVT-20261020-003').
+      - email_subject: Tieu de email do AI tu soan theo ngu canh.
+      - email_body: Than bai thong diep chi dao do AI tu soan thao.
+      - note: Ghi chu dac biet tu Quan doc neu co.
+    """
+    target_event = None
+    if event_id:
+        target_event = db_manager.get_event_by_id(event_id)
+    if not target_event and camera_id:
+        # Tim su kien ONGOING gan nhat
+        events = db_manager.query_events(camera_id=camera_id, lifecycle_status="ONGOING", limit=1)
+        if not events:
+            # Neu khong co ongoing, tim su kien unresolved gan nhat
+            events = db_manager.query_events(camera_id=camera_id, status="UNRESOLVED", limit=1)
+        if events:
+            target_event = events[0]
+
+    if not target_event:
+        return f"Khong tim thay su kien vi pham nao can giai toa tai {camera_id}."
+
+    draft = email_service.compose_dispatch_email(
+        event=target_event,
+        custom_subject=email_subject,
+        custom_message=email_body,
+        custom_note=note
+    )
+
+    result = {
+        "action": "DRAFT_PREVIEW",
+        "event_id": target_event["event_id"],
+        "camera_id": target_event["camera_id"],
+        "recipient": draft["recipient"],
+        "subject": draft["subject"],
+        "ai_generated_message": email_body or "Yêu cầu giải tỏa vật cản theo quy chuẩn an toàn trong vòng 5 phút.",
+        "summary": f"Yêu cầu giải tỏa {target_event.get('violation_name', 'vật cản')} tại {target_event.get('location', camera_id)} (Bắt đầu: {target_event.get('start_timestamp')})",
+        "evidence_image": target_event.get("evidence_image", ""),
+        "instruction_to_manager": "Tôi đã soạn xong bản thảo email theo đúng chỉ đạo của Quản đốc. Quản đốc vui lòng kiểm tra nội dung và xác nhận GỬI ĐI đến " + draft["recipient"] + " không?"
+    }
+    return json.dumps(result, ensure_ascii=False, indent=2)
+
+
+@tool
+def confirm_and_send_dispatch_email(
+    event_id: str,
+    recipient: Optional[str] = None,
+    email_subject: Optional[str] = None,
+    email_body: Optional[str] = None,
+    note: Optional[str] = None
+) -> str:
+    """
+    Xac nhan va thuc su ban email dieu phoi khan cap den To truong/Bo phan hien truong qua Gmail SMTP.
+    CHI DUOC GOI TOOL NAY KHI QUAN DOC DA XAC NHAN (VD: 'dong y', 'gui di', 'xac nhan', 'ok gui').
+    
+    Tham so:
+      - event_id: Ma su kien vi pham can giai toa (VD: 'EVT-20261020-003').
+      - recipient: Dia chi email nguoi nhan (neu muon doi).
+      - email_subject: Tieu de email da duoc xac nhan.
+      - email_body: Than bai thong diep da duoc xac nhan.
+      - note: Ghi chu them cua Quan doc.
+    """
+    target_event = db_manager.get_event_by_id(event_id)
+    if not target_event:
+        return f"Khong tim thay su kien vi pham '{event_id}'."
+
+    draft = email_service.compose_dispatch_email(
+        event=target_event,
+        recipient=recipient,
+        custom_subject=email_subject,
+        custom_message=email_body,
+        custom_note=note
+    )
+
+    res = email_service.send_email(
+        recipient=draft["recipient"],
+        subject=draft["subject"],
+        body_html=draft["body_html"],
+        body_text=draft["body_text"],
+        evidence_path=draft["evidence_path"]
+    )
+
+    if res.get("success"):
+        return f"THÀNH CÔNG: Đã gửi email yêu cầu giải tỏa khẩn cấp đến {res['recipient']} lúc {res['sent_at']} kèm ảnh bằng chứng khoanh đỏ ({target_event.get('evidence_image')})!"
+    else:
+        return f"THẤT BẠI: Lỗi gửi email qua SMTP: {res.get('error')}"
+
+
 # Danh sach toan bo tools cung cap cho Agent
 ALL_TOOLS = [
     query_safety_events,
     get_camera_list,
     get_violation_policy,
     get_safety_stats,
-    update_safety_event_status
+    update_safety_event_status,
+    draft_dispatch_email,
+    confirm_and_send_dispatch_email
 ]
 
