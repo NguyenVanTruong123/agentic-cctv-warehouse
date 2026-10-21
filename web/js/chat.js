@@ -129,10 +129,18 @@ function buildResultCard(e, code) {
     dl.appendChild(makeEl('dd', '', v)); 
   });
 
-  // Hàng hiển thị Trạng thái kèm Badge đổi màu
-  dl.appendChild(makeEl('dt', '', 'Trạng thái'));
+  // 1. Hàng hiển thị Hiện trường (Lifecycle: ONGOING vs ENDED)
+  const isEnded = (e.lifecycle_status === 'ENDED' || e.lifecycle_status === 'ĐÃ KẾT THÚC');
+  dl.appendChild(makeEl('dt', '', 'Hiện trường'));
+  const lifeDd = makeEl('dd');
+  const lifeBadge = makeEl('span', `badge ${isEnded ? 'badge-success' : 'badge-danger'}`, isEnded ? '🟢 ĐÃ KẾT THÚC (Đã dọn vật cản)' : '🔴 ĐANG DIỄN RA (Chưa dọn)');
+  lifeDd.appendChild(lifeBadge);
+  dl.appendChild(lifeDd);
+
+  // 2. Hàng hiển thị Xử lý vi phạm / Phạt hành chính (status: UNRESOLVED vs RESOLVED)
+  dl.appendChild(makeEl('dt', '', 'Xử lý vi phạm'));
   const statusDd = makeEl('dd');
-  const statusBadge = makeEl('span', `badge ${isResolved ? 'badge-success' : 'badge-danger'}`, isResolved ? '✓ ĐÃ XỬ LÝ' : '⚠ CHƯA XỬ LÝ');
+  const statusBadge = makeEl('span', `badge ${isResolved ? 'badge-success' : 'badge-warn'}`, isResolved ? '✓ ĐÃ XỬ LÝ (ĐÃ PHẠT)' : '⚠ CHƯA XỬ LÝ (CHƯA PHẠT)');
   statusBadge.style.marginRight = '8px';
   statusDd.appendChild(statusBadge);
   dl.appendChild(statusDd);
@@ -174,8 +182,8 @@ function buildResultCard(e, code) {
   });
   actionRow.appendChild(bSeek);
 
-  // Nút chuyển đổi trạng thái 1-chạm
-  const bToggle = makeEl('button', `btn btn-sm ${isResolved ? 'btn-danger' : 'btn-primary'}`, isResolved ? '↺ ĐÁNH DẤU CHƯA XỬ LÝ' : '✓ ĐÁNH DẤU ĐÃ XỬ LÝ');
+  // Nút chuyển đổi trạng thái phạt 1-chạm
+  const bToggle = makeEl('button', `btn btn-sm ${isResolved ? 'btn-danger' : 'btn-primary'}`, isResolved ? '↺ HỦY PHẠT (CHƯA XỬ LÝ)' : '✓ ĐÁNH DẤU ĐÃ XỬ LÝ (PHẠT)');
   bToggle.type = 'button';
   bToggle.addEventListener('click', async () => {
     bToggle.disabled = true;
@@ -191,11 +199,11 @@ function buildResultCard(e, code) {
       const data = await res.json();
       e.status = data.vi_status;
       const updatedResolved = (e.status === 'Đã xử lý');
-      statusBadge.className = `badge ${updatedResolved ? 'badge-success' : 'badge-danger'}`;
-      statusBadge.textContent = updatedResolved ? '✓ ĐÃ XỬ LÝ' : '⚠ CHƯA XỬ LÝ';
+      statusBadge.className = `badge ${updatedResolved ? 'badge-success' : 'badge-warn'}`;
+      statusBadge.textContent = updatedResolved ? '✓ ĐÃ XỬ LÝ (ĐÃ PHẠT)' : '⚠ CHƯA XỬ LÝ (CHƯA PHẠT)';
       bToggle.className = `btn btn-sm ${updatedResolved ? 'btn-danger' : 'btn-primary'}`;
-      bToggle.textContent = updatedResolved ? '↺ ĐÁNH DẤU CHƯA XỬ LÝ' : '✓ ĐÁNH DẤU ĐÃ XỬ LÝ';
-      toast(`Sự kiện ${e.id} đã cập nhật sang: ${e.status}`, 'success');
+      bToggle.textContent = updatedResolved ? '↺ HỦY PHẠT (CHƯA XỬ LÝ)' : '✓ ĐÁNH DẤU ĐÃ XỬ LÝ (PHẠT)';
+      toast(`Sự kiện ${e.id} đã cập nhật: ${e.status}`, 'success');
     } catch (err) {
       toast('Lỗi cập nhật trạng thái: ' + err.message, 'error');
     } finally {

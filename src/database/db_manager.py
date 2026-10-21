@@ -78,11 +78,18 @@ class DatabaseManager:
                 evidence_image TEXT,
                 description TEXT,
                 status TEXT DEFAULT 'UNRESOLVED',
+                lifecycle_status TEXT DEFAULT 'ENDED',
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (camera_id) REFERENCES cameras(camera_id),
                 FOREIGN KEY (violation_type) REFERENCES violation_types(violation_type)
             );
             """)
+
+            # Kiem tra va migrate them cot lifecycle_status neu table da ton tai tu truoc
+            try:
+                cursor.execute("ALTER TABLE events ADD COLUMN lifecycle_status TEXT DEFAULT 'ENDED';")
+            except Exception:
+                pass  # Cot da ton tai
 
             # 4. Tao Indexes de tim kiem theo camera va ngay thang cuc nhanh
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_events_camera_date ON events(camera_id, date);")
@@ -189,11 +196,11 @@ class DatabaseManager:
         INSERT OR REPLACE INTO events (
             event_id, camera_id, location, zone_id, violation_type, violation_name,
             date, start_second, end_second, duration_seconds, start_timestamp,
-            end_timestamp, severity, evidence_image, description, status
+            end_timestamp, severity, evidence_image, description, status, lifecycle_status
         ) VALUES (
             :event_id, :camera_id, :location, :zone_id, :violation_type, :violation_name,
             :date, :start_second, :end_second, :duration_seconds, :start_timestamp,
-            :end_timestamp, :severity, :evidence_image, :description, :status
+            :end_timestamp, :severity, :evidence_image, :description, :status, :lifecycle_status
         );
         """
         # Loai bo cac field phu neu co
@@ -213,7 +220,8 @@ class DatabaseManager:
             "severity": event_data.get("severity", "CRITICAL"),
             "evidence_image": event_data.get("evidence_image", ""),
             "description": event_data.get("description", ""),
-            "status": event_data.get("status", "UNRESOLVED")
+            "status": event_data.get("status", "UNRESOLVED"),
+            "lifecycle_status": event_data.get("lifecycle_status", "ENDED")
         }
         with self.get_connection() as conn:
             cursor = conn.execute(query, clean_data)
@@ -226,6 +234,7 @@ class DatabaseManager:
         date: Optional[str] = None,
         violation_type: Optional[str] = None,
         status: Optional[str] = None,
+        lifecycle_status: Optional[str] = None,
         start_time: Optional[str] = None,
         end_time: Optional[str] = None,
         limit: int = 50
@@ -249,6 +258,10 @@ class DatabaseManager:
         if status:
             conditions.append("status = :status")
             params["status"] = status
+
+        if lifecycle_status:
+            conditions.append("lifecycle_status = :lifecycle_status")
+            params["lifecycle_status"] = lifecycle_status
 
         if start_time:
             conditions.append("start_timestamp >= :start_time")

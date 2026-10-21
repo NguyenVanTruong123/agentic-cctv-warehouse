@@ -104,11 +104,11 @@ def scan_video_session(
         print(f"[INFO] Khong phat hien vat can trong vung thoat hiem tai video {video_path}.")
         return []
 
-    # Thuật toán phân cụm sự kiện (Episode Clustering) với ngưỡng ngắt quãng gap > 5s
+    # Thuật toán phân cụm sự kiện (Episode Clustering) với ngưỡng ngắt quãng gap > 7s
     clusters = []
     cur_cluster = [violating_seconds[0]]
     for s in violating_seconds[1:]:
-        if s - cur_cluster[-1] > 5:
+        if s - cur_cluster[-1] > 7:
             clusters.append(cur_cluster)
             cur_cluster = [s]
         else:
@@ -132,17 +132,21 @@ def scan_video_session(
             base_id = event_id_prefix.rsplit("-", 1)[0] if (event_id_prefix.count("-") >= 2) else event_id_prefix
             evt_id = f"{base_id}-{c_idx:03d}"
 
-        # Xac dinh trang thai: neu sau do vat can duoc lay ra (gap lon hoac con nhieu thoi gian den het video ma sach)
+        # Xac dinh 2 trang thai doc lap:
+        # 1. Trang thai hien truong (lifecycle_status): ONGOING hoac ENDED (sau 7s sach bong)
         is_last = (c_idx == len(clusters))
         seconds_left_after_end = duration_sec - end_sec
-        if not is_last or seconds_left_after_end > 10:
-            status = "RESOLVED"
-            desc_status = "Đã được giải tỏa di dời"
+        if not is_last or seconds_left_after_end >= 7:
+            lifecycle_status = "ENDED"
+            desc_lifecycle = "Vật cản đã được giải tỏa/di dời"
         else:
-            status = "UNRESOLVED"
-            desc_status = "Tái phạm, chưa giải tỏa"
+            lifecycle_status = "ONGOING"
+            desc_lifecycle = "Vật cản vẫn đang chiếm lối"
 
-        print(f"  -> Dot {c_idx} [{evt_id}]: {start_sec}s ({start_timestamp}) -> {end_sec}s ({end_timestamp}) | Dai: {duration}s | TT: {status}")
+        # 2. Trang thai hanh chinh/xu ly phat (status): UNRESOLVED (chua phat)
+        status = "UNRESOLVED"
+
+        print(f"  -> Dot {c_idx} [{evt_id}]: {start_sec}s ({start_timestamp}) -> {end_sec}s ({end_timestamp}) | Dai: {duration}s | Hien truong: {lifecycle_status} | Xu ly: {status}")
 
         # Tim frame ro net nhat trong dot nay
         best_sec = max(c_secs, key=lambda s: detections_by_sec[s]["area"])
@@ -188,7 +192,8 @@ def scan_video_session(
             "severity": "CRITICAL",
             "evidence_image": evidence_rel_path,
             "duration_seconds": int(duration),
-            "description": f"Phát hiện vật cản chiếm dụng hành lang thoát hiểm PCCC (Lần {c_idx}: {start_timestamp} -> {end_timestamp}, kéo dài {duration}s - {desc_status})",
+            "description": f"Phát hiện vật cản chiếm dụng hành lang thoát hiểm PCCC (Lần {c_idx}: {start_timestamp} -> {end_timestamp}, kéo dài {duration}s - {desc_lifecycle})",
+            "lifecycle_status": lifecycle_status,
             "status": status
         })
 

@@ -17,6 +17,7 @@ def query_safety_events(
     date: Optional[str] = None,
     violation_type: Optional[str] = None,
     status: Optional[str] = None,
+    lifecycle_status: Optional[str] = None,
     start_time: Optional[str] = None,
     end_time: Optional[str] = None,
     limit: int = 10
@@ -28,7 +29,8 @@ def query_safety_events(
       - camera_id: Ma camera can loc (VD: 'CAM-01' xe nang, 'CAM-02' hanh lang thoat hiem, 'CAM-03' dock boc do). De trong de tim toan bo.
       - date: Ngay dien ra su kien theo dinh dang YYYY-MM-DD (VD: '2026-10-21'). BAT BUOC phai co yeu to thoi gian tu nguoi dung, khong tu doan ngay.
       - violation_type: Ma loai vi pham cu the (VD: 'EMERGENCY_EXIT_OBSTRUCTION', 'PATHWAY_OBSTRUCTION', 'DANGER_ZONE_INTRUSION').
-      - status: Trang thai vi pham: 'UNRESOLVED' (chua xu ly) hoac 'RESOLVED' (da xu ly). Mac dinh nen loc 'UNRESOLVED' tru khi nguoi dung hoi vi pham da xu ly.
+      - status: Trang thai hanh chinh/xu phat: 'UNRESOLVED' (chua phat) hoac 'RESOLVED' (da phat).
+      - lifecycle_status: Trang thai hien truong: 'ONGOING' (vat can dang chiem loi) hoac 'ENDED' (vat can da duoc don ra ngoai).
       - start_time: Gio bat dau theo dinh dang HH:MM:SS (VD: '14:00:00').
       - end_time: Gio ket thuc theo dinh dang HH:MM:SS (VD: '15:00:00').
       - limit: So luong ban ghi toi da (mac dinh 10).
@@ -45,6 +47,7 @@ def query_safety_events(
         date=date,
         violation_type=target_vt,
         status=status,
+        lifecycle_status=lifecycle_status,
         start_time=start_time,
         end_time=end_time,
         limit=limit
