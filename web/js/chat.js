@@ -50,6 +50,10 @@ function addMessage(role, text, opts = {}) {
     renderStreamingMessage(m, opts.onDone);
   } else {
     renderMessage(m);
+    // Chỉ phát giọng đọc nếu là tin nhắn mới trực tiếp (non-streaming)
+    if (m.role === 'bot' && opts.speak !== false && window.voiceManager && typeof window.voiceManager.speak === 'function') {
+      window.voiceManager.speak(m.text);
+    }
   }
 }
 
@@ -105,6 +109,11 @@ function renderStreamingMessage(m, onDone) {
       el.messages.scrollTop = el.messages.scrollHeight;
 
       if (typeof onDone === 'function') onDone();
+
+      // Phát giọng đọc tiếng Việt sau khi gõ xong toàn bộ
+      if (m.role === 'bot' && window.voiceManager && typeof window.voiceManager.speak === 'function') {
+        window.voiceManager.speak(m.text);
+      }
     }
   }, 16);
 }
@@ -341,6 +350,11 @@ function simulatedReply(text) {
   }
   return { text: 'Tôi là Trợ Lý Giám Sát An Toàn Kho. Hãy hỏi tôi về tình hình vi phạm ở các camera.' };
 }
+
+window.sendCurrentChatMessage = function(msg) {
+  if (msg && el.chatInput) el.chatInput.value = msg;
+  sendMessage();
+};
 
 async function sendMessage() {
   const text = el.chatInput.value.trim();

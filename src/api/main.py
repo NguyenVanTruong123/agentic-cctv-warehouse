@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 from typing import Optional, List, Dict, Any
 from pydantic import BaseModel
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -291,6 +291,24 @@ def send_dispatch_email_api(req: DispatchSendRequest):
 CHAT_SESSIONS: Dict[str, list] = {}
 
 
+def trim_chat_history(messages: list, max_messages: int = 16) -> list:
+    """
+    Cat tia lich su hoi thoai an toan:
+    - Bat dau danh sach luon luon tu mot HumanMessage de dam bao tron ven cap hoi - dap.
+    - Khong bao gio bat dau tu mot ToolMessage hoac AIMessage goi tool bi mo coi.
+    """
+    if not messages:
+        return []
+    
+    sliced = list(messages)[-max_messages:]
+    # Tim HumanMessage dau tien trong sliced de lam moc bat dau
+    for idx, msg in enumerate(sliced):
+        msg_type = getattr(msg, "type", None) or msg.__class__.__name__
+        if msg_type in ["human", "HumanMessage"]:
+            return sliced[idx:]
+    return sliced
+
+
 @app.post("/api/v1/chat", response_model=ChatResponse)
 def handle_chat(req: ChatRequest):
     """
@@ -303,9 +321,9 @@ def handle_chat(req: ChatRequest):
     if not user_msg:
         raise HTTPException(status_code=400, detail="Tin nhan khong duoc de trong.")
 
-    # 1. Lay lich su hoi thoai cua phien hien tai
+    # 1. Lay lich su hoi thoai cua phien hien tai (cat tia an toan tu HumanMessage)
     session_id = req.thread_id or "default_session"
-    history = CHAT_SESSIONS.get(session_id, [])
+    history = trim_chat_history(CHAT_SESSIONS.get(session_id, []), max_messages=16)
 
     try:
         reply_text, updated_messages = chat_with_agent(
@@ -314,8 +332,8 @@ def handle_chat(req: ChatRequest):
             active_camera=req.active_camera or "CAM-03"
         )
 
-        # 2. Luu lai lich su hoi thoai vao State cua session (giu 20 tin gan nhat)
-        CHAT_SESSIONS[session_id] = list(updated_messages)[-20:]
+        # 2. Luu lai lich su hoi thoai vao State cua session (loc an toan tranh loi 400 OpenAI/DeepSeek)
+        CHAT_SESSIONS[session_id] = trim_chat_history(updated_messages, max_messages=16)
 
         # ======================================================================
         # TRIPLE-LOCK EVENT GROUNDING (CHỐNG HIỂN THỊ NHẦM TRIỆT ĐỂ)
@@ -471,6 +489,77 @@ def handle_chat(req: ChatRequest):
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Loi xu ly Agent: {str(e)}")
+
+
+# ==============================================================================
+# TTS PROXY ENDPOINT (Text-to-Speech Tieng Viet Chuan Tu Nhien)
+# ==============================================================================
+@app.get("/api/v1/tts")
+def text_to_speech(text: str):
+    """
+    Chuyen doi van ban thanh giong doc tieng Viet tu nhien 100%.
+    Su dung Google TTS audio stream voi co che tu dong phan tach doan van.
+    """
+    if not text or not text.strip():
+        raise HTTPException(status_code=400, detail="Văn bản không được để trống")
+
+    try:
+        import urllib.request
+        import urllib.parse
+        import re
+
+        clean_text = text.strip()
+        # Tach thanh cac phan theo dau cau
+        sentences = re.split(r'([.?!,;\n]+)', clean_text)
+        chunks = []
+        curr = ""
+        for part in sentences:
+            if len(curr) + len(part) < 120:
+                curr += part
+            else:
+                if curr.strip():
+                    chunks.append(curr.strip())
+                curr = part
+        if curr.strip():
+            chunks.append(curr.strip())
+
+        # Chia nho hon neu mot doan khong co dau cau van vuot qua 120 ky tu
+        final_chunks = []
+        for ch in chunks:
+            if len(ch) > 120:
+                words = ch.split()
+                sub = []
+                sub_len = 0
+                for w in words:
+                    if sub_len + len(w) + 1 > 120:
+                        final_chunks.append(" ".join(sub))
+                        sub = [w]
+                        sub_len = len(w)
+                    else:
+                        sub.append(w)
+                        sub_len += len(w) + 1
+                if sub:
+                    final_chunks.append(" ".join(sub))
+            else:
+                final_chunks.append(ch)
+
+        # Gioi han toi da 6 doan de phan hoi nhanh nhat
+        mp3_bytes = b""
+        for chunk in final_chunks[:6]:
+            chunk_s = chunk.strip()
+            if not chunk_s:
+                continue
+            url = f"https://translate.google.com/translate_tts?ie=UTF-8&q={urllib.parse.quote(chunk_s)}&tl=vi&client=tw-ob"
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                mp3_bytes += resp.read()
+
+        if not mp3_bytes:
+            raise HTTPException(status_code=500, detail="Không thể tạo dữ liệu âm thanh")
+
+        return Response(content=mp3_bytes, media_type="audio/mpeg")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Lỗi phát giọng nói: {str(e)}")
 
 
 # Mount thu muc web tai root '/' DE TRINH DUYET MO THANG VAO INDEX.HTML

@@ -74,6 +74,81 @@ def init_models():
 PRIMARY_MODEL, FALLBACK_MODEL = init_models()
 
 
+def sanitize_messages(messages: list) -> list:
+    """
+    Chuan hoa va lam sach danh sach tin nhan de tuong thich 100% voi ca OpenAI/DeepSeek va Gemini:
+    1. Loai bo moi ToolMessage mo coi (dung dau danh sach hoac khong di kem AIMessage co tool_calls phia truoc).
+    2. Dam bao moi tool_call trong AIMessage deu co ToolMessage phan hoi tuong ung. Neu thieu, loai bo tool_calls do.
+    3. Tranh triet de loi 400 'Messages with role tool must be a response to a preceding message with tool_calls'.
+    """
+    if not messages:
+        return []
+
+    cleaned = []
+    i = 0
+    while i < len(messages):
+        msg = messages[i]
+        msg_type = getattr(msg, "type", None) or msg.__class__.__name__
+
+        # Truong hop 1: Tin nhan ket qua Tool (ToolMessage)
+        if msg_type in ["tool", "ToolMessage"]:
+            if not cleaned:
+                i += 1
+                continue
+            prev_msg = cleaned[-1]
+            prev_tool_calls = getattr(prev_msg, "tool_calls", None) or []
+            tool_call_id = getattr(msg, "tool_call_id", None)
+            
+            # Kiem tra co khop id voi mot tool_call nao o prev_msg khong
+            has_matching_call = any(tc.get("id") == tool_call_id for tc in prev_tool_calls)
+            if has_matching_call:
+                cleaned.append(msg)
+            i += 1
+            continue
+
+        # Truong hop 2: Tin nhan AI yeu cau goi Tool (AIMessage with tool_calls)
+        elif hasattr(msg, "tool_calls") and msg.tool_calls:
+            expected_ids = {tc.get("id") for tc in msg.tool_calls if tc.get("id")}
+            actual_tool_msgs = []
+            j = i + 1
+            while j < len(messages):
+                next_msg = messages[j]
+                next_type = getattr(next_msg, "type", None) or next_msg.__class__.__name__
+                if next_type in ["tool", "ToolMessage"]:
+                    actual_tool_msgs.append(next_msg)
+                    j += 1
+                else:
+                    break
+
+            found_ids = {getattr(tm, "tool_call_id", None) for tm in actual_tool_msgs}
+            
+            # Neu day la tin nhan cuoi cung (dang trong luong xu ly goi Tool hien tai), giu nguyen
+            if j >= len(messages) and not actual_tool_msgs:
+                cleaned.append(msg)
+            elif expected_ids and expected_ids.issubset(found_ids):
+                # Day du ToolMessage hop le
+                cleaned.append(msg)
+                cleaned.extend(actual_tool_msgs)
+                i = j
+                continue
+            else:
+                # Thieu ToolMessage hoac bi cat ngang, chuyen doi thanh tin nhan text thong thuong de tranh loi
+                msg_copy = AIMessage(
+                    content=msg.content or "Tôi đã kiểm tra dữ liệu.",
+                    tool_calls=[]
+                )
+                cleaned.append(msg_copy)
+                i += 1
+                continue
+
+        else:
+            cleaned.append(msg)
+
+        i += 1
+
+    return cleaned
+
+
 def agent_node(state: AgentState):
     """
     Node Agent: LLM doc hoi thoai va quyet dinh tra loi hoac goi Tool.
@@ -82,8 +157,9 @@ def agent_node(state: AgentState):
     active_cam = state.get("active_camera", None)
     system_prompt = get_system_prompt(active_camera=active_cam)
 
-    # Chen System Message vao dau lich su tin nhan
-    messages = [SystemMessage(content=system_prompt)] + list(state["messages"])
+    # Chen System Message vao dau va lam sach danh sach tin nhan de dam bao chuan OpenAPI/DeepSeek
+    raw_messages = [SystemMessage(content=system_prompt)] + list(state["messages"])
+    messages = sanitize_messages(raw_messages)
 
     response = None
     if PRIMARY_MODEL is not None:
@@ -93,11 +169,14 @@ def agent_node(state: AgentState):
             print(f"\n[FALLBACK TỰ ĐỘNG] Google Gemini lỗi ({type(e).__name__}: {e})")
             print("  -> Chuyển hướng sang DeepSeek Chat xử lý tiếp...\n")
             if FALLBACK_MODEL is not None:
-                response = FALLBACK_MODEL.invoke(messages)
+                # Dam bao messages gui sang DeepSeek sach 100%
+                clean_messages = sanitize_messages(messages)
+                response = FALLBACK_MODEL.invoke(clean_messages)
             else:
                 raise e
     elif FALLBACK_MODEL is not None:
-        response = FALLBACK_MODEL.invoke(messages)
+        clean_messages = sanitize_messages(messages)
+        response = FALLBACK_MODEL.invoke(clean_messages)
     else:
         raise RuntimeError("Khong co mo hinh LLM nao kha dung!")
 
@@ -143,7 +222,7 @@ agent_app = create_agent_graph()
 
 def chat_with_agent(user_message: str, history: list = None, active_camera: str = "CAM-03"):
     """Ham giao tiep nhanh voi Agent tu code Python hoac API."""
-    messages = list(history) if history else []
+    messages = sanitize_messages(list(history)) if history else []
     messages.append(HumanMessage(content=user_message))
 
     initial_state = {

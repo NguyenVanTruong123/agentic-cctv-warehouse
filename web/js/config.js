@@ -40,6 +40,7 @@ const el = {
   bbox: $('bboxLayer'), camList: $('camList'), btnAddCam: $('btnAddCam'), btnOpenModal: $('btnOpenModal'),
   videoCount: $('videoCount'), library: $('library'), messages: $('messages'), chatInput: $('chatInput'),
   btnSend: $('btnSend'), btnClearChat: $('btnClearChat'), botStatus: $('botStatus'),
+  btnMic: $('btnMic'), btnWakeToggle: $('btnWakeToggle'), btnTtsToggle: $('btnTtsToggle'), voiceStatus: $('voiceStatus'),
   modal: $('modal'), form: $('videoForm'), btnClose: $('btnCloseModal'), btnCancel: $('btnCancel'),
   btnReset: $('btnReset'), btnSaveAnalyze: $('btnSaveAnalyze'), btnSave: $('btnSave'),
   fName: $('fName'), fCode: $('fCode'), fCam: $('fCam'), fArea: $('fArea'), fDate: $('fDate'),

@@ -173,3 +173,18 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .span2 { grid-column: auto; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* ===== Voice Copilot Controls ===== */
+.btn-wake-on { border-color: var(--ok) !important; color: #4be0a0 !important; background: #132b21 !important; }
+.btn-mic { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; transition: all 0.2s; }
+.mic-active { background: #e11d48 !important; border-color: #e11d48 !important; color: #ffffff !important; animation: pulse-mic 1.2s infinite; }
+@keyframes pulse-mic {
+  0% { box-shadow: 0 0 0 0 rgba(225, 29, 72, 0.7); }
+  70% { box-shadow: 0 0 0 8px rgba(225, 29, 72, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(225, 29, 72, 0); }
+}
+.voice-status { font-size: 12px; font-style: italic; color: var(--muted); }
+.voice-active { color: #38bdf8 !important; }
+.voice-success { color: var(--ok) !important; font-weight: bold; }
+.voice-speaking { color: #fbbf24 !important; font-weight: bold; }
+.voice-error { color: var(--alert) !important; }

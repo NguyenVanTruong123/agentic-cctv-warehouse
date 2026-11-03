@@ -48,16 +48,23 @@
         <h2 class="panel-title">AI AGENTIC CHATBOT</h2>
         <div class="chat-head-actions">
           <span class="chip" id="botStatus">Sẵn sàng</span>
+          <button type="button" class="icon-btn" id="btnTtsToggle" onclick="window.voiceManager.toggleTTS()" title="Bật/Tắt âm thanh đọc tiếng Việt" style="font-size: 14px;">🔊</button>
           <button class="btn btn-primary btn-sm" id="btnOpenModal">+ Nạp video</button>
         </div>
       </div>
       <div class="messages" id="messages" aria-live="polite"></div>
       <div class="composer">
         <textarea id="chatInput" rows="2"
-          placeholder="Nhập yêu cầu. Enter để gửi, Shift + Enter để xuống dòng."></textarea>
+          placeholder="Nhập yêu cầu hoặc bấm nút [🎙️ NÓI] để nói tiếng Việt..."></textarea>
         <div class="composer-actions">
-          <button class="btn btn-sm btn-danger" id="btnClearChat">XÓA LỊCH SỬ CHAT</button>
-          <button class="btn btn-primary" id="btnSend">GỬI</button>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <button class="btn btn-sm btn-danger" id="btnClearChat">XÓA LỊCH SỬ CHAT</button>
+            <span id="voiceStatus" class="voice-status"></span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 6px;">
+            <button type="button" class="btn btn-sm btn-mic" id="btnMic" onclick="window.voiceManager.toggleListening()" title="Bấm để nói tiếng Việt">🎙️ NÓI</button>
+            <button class="btn btn-primary" id="btnSend">GỬI</button>
+          </div>
         </div>
       </div>
     </section>
@@ -132,14 +139,15 @@
 
   <div class="toasts" id="toasts" aria-live="assertive"></div>
   <!-- Các module JavaScript đã được chia nhỏ theo chức năng -->
-  <script src="js/config.js?v=20261021_v2"></script>
-  <script src="js/utils.js?v=20261021_v2"></script>
-  <script src="js/camera.js?v=20261021_v2"></script>
-  <script src="js/player.js?v=20261021_v2"></script>
-  <script src="js/library.js?v=20261021_v2"></script>
-  <script src="js/modal.js?v=20261021_v2"></script>
-  <script src="js/chat.js?v=20261021_v2"></script>
-  <script src="js/main.js?v=20261021_v2"></script>
+  <script src="js/config.js?v=20261022_v4"></script>
+  <script src="js/utils.js?v=20261022_v4"></script>
+  <script src="js/camera.js?v=20261022_v4"></script>
+  <script src="js/player.js?v=20261022_v4"></script>
+  <script src="js/library.js?v=20261022_v4"></script>
+  <script src="js/modal.js?v=20261022_v4"></script>
+  <script src="js/voice.js?v=20261022_v4"></script>
+  <script src="js/chat.js?v=20261022_v4"></script>
+  <script src="js/main.js?v=20261022_v4"></script>
 </body>
 
 </html>
