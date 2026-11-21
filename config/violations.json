@@ -6,7 +6,10 @@
       "severity": "CRITICAL",
       "description": "Người đi bộ bước chân vào làn đường dành riêng cho xe nâng hoặc khu vực máy móc nguy hiểm.",
       "penalty": "Lập biên bản cảnh cáo lần 1, đình chỉ làm việc tại khu vực 3 ngày.",
-      "color_code": "#EF4444"
+      "color_code": "#EF4444",
+      "escalate_after_seconds": 30,
+      "popup": true,
+      "sound": "repeat"
     },
     {
       "violation_type": "UNIFORM_PPE_VIOLATION",
@@ -14,7 +17,10 @@
       "severity": "HIGH",
       "description": "Công nhân không mặc đúng đồng phục công ty, thiếu mũ cứng bảo hộ hoặc không mặc áo phản quang tại khu vực quy định.",
       "penalty": "Nhắc nhở tại chỗ lần 1, tái phạm phạt 200.000 VNĐ và trừ điểm chuyên cần.",
-      "color_code": "#F97316"
+      "color_code": "#F97316",
+      "escalate_after_seconds": 120,
+      "popup": true,
+      "sound": "once"
     },
     {
       "violation_type": "PATHWAY_OBSTRUCTION",
@@ -22,7 +28,10 @@
       "severity": "HIGH",
       "description": "Đặt kiện hàng, pallet gỗ, thùng carton hoặc dụng cụ chắn ngang làn di chuyển của xe nâng gây cản trở và nguy cơ va chạm lật đổ hàng quá 5 phút.",
       "penalty": "Phát loa cảnh báo yêu cầu bộ phận liên quan di dời vật cản ngay lập tức trong vòng 5 phút, lập biên bản nếu tái diễn.",
-      "color_code": "#EAB308"
+      "color_code": "#EAB308",
+      "escalate_after_seconds": 120,
+      "popup": true,
+      "sound": "once"
     },
     {
       "violation_type": "EMERGENCY_EXIT_OBSTRUCTION",
@@ -30,7 +39,10 @@
       "severity": "CRITICAL",
       "description": "Để thùng hàng, pallet, phế liệu hoặc chướng ngại vật chiếm dụng lối đi hành lang thoát hiểm và cửa thoát nạn PCCC.",
       "penalty": "Lập biên bản vi phạm an toàn PCCC, đình chỉ hoạt động khu vực liên quan và xử lý kỷ luật nghiêm khắc.",
-      "color_code": "#DC2626"
+      "color_code": "#DC2626",
+      "escalate_after_seconds": 30,
+      "popup": true,
+      "sound": "repeat"
     }
   ]
 }

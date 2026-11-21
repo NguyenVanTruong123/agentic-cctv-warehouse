@@ -1,6 +1,9 @@
 """
 Module VideoReader: Trích xuất khung hình từ video camera theo mốc thời gian.
 Tối ưu hóa hiệu năng bằng kỹ thuật lấy mẫu (Frame Sampling - mặc định 1 FPS).
+
+[CŨ - Task 12] Camera ảo đọc video bằng src/cv_engine/frame_source.py (theo giờ thật, lặp, tua nhanh,
+RTSP/webcam). Module này chỉ còn để tham khảo / tương thích code cũ, không còn được luồng chính sử dụng.
 """
 
 import cv2
@@ -102,7 +105,10 @@ class VideoReader:
 
 
 if __name__ == "__main__":
-    # Test nhanh module
-    print("[TEST] Module VideoReader san sang hoat dong!")
-    reader = VideoReader("data/videos/dock_boc_do.mp4", sample_fps=1, virtual_start_time="14:05:00")
-    print("[TEST] Thong so cau hinh:", reader.get_video_info())
+    import logging
+    import sys
+
+    logging.basicConfig(level=logging.INFO)
+    if len(sys.argv) < 2:
+        raise SystemExit("Cach dung: python -m src.cv_engine.video_reader <duong_dan_video.mp4>")
+    logging.getLogger("cv_engine.video_reader").info("Thong so video: %s", VideoReader(sys.argv[1]).get_video_info())

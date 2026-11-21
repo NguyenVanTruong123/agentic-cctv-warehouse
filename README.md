@@ -103,9 +103,13 @@ Sao chép file `.env.example` thành `.env` và điền API Key:
 GOOGLE_API_KEY=your_gemini_api_key_here
 ```
 
-### 3. Quét video camera và kiểm tra sự kiện
+### 3. Camera ảo & quét video
 ```powershell
-python -m src.cv_engine.video_scanner
+# Đăng ký video nền + video sự cố vào thư viện (chạy 1 lần)
+python scripts/seed_recordings.py
+# Bật camera ảo cùng server: thêm ENABLE_VIRTUAL_CAMERAS=true vào .env rồi chạy server
+# Quét nhanh 1 video để nạp sự kiện (cùng detector + tracker của camera ảo)
+python scripts/scan_recording.py --camera CAM-03
 ```
 
 ---

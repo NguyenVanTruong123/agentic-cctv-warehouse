@@ -23,6 +23,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from src.database.db_manager import db_manager
 from src.agent.graph import chat_with_agent
+from src.api.stream import camera_video_url, resolve_event_video
 
 # Khoi tao ung dung FastAPI
 app = FastAPI(
@@ -40,16 +41,34 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Mount cac thu muc tinh (Static Files)
+# Mount cac thu muc tinh (Static Files) - CHI phuc vu dung loai file can thiet (Task 12):
+# truoc day mount ca thu muc storage/ va data/ -> lo ca file DB (storage/cctv_warehouse.db), events.json...
 STORAGE_DIR = PROJECT_ROOT / "storage"
 WEB_DIR = PROJECT_ROOT / "web"
 DATA_DIR = PROJECT_ROOT / "data"
 
-if STORAGE_DIR.exists():
-    app.mount("/storage", StaticFiles(directory=str(STORAGE_DIR)), name="storage")
 
-if DATA_DIR.exists():
-    app.mount("/data", StaticFiles(directory=str(DATA_DIR)), name="data")
+class RestrictedStaticFiles(StaticFiles):
+    """StaticFiles chi tra file co duoi cho phep (con lai 404)."""
+
+    def __init__(self, *args, allowed_suffixes=(), **kwargs):
+        self.allowed_suffixes = tuple(s.lower() for s in allowed_suffixes)
+        super().__init__(*args, **kwargs)
+
+    async def get_response(self, path: str, scope):
+        if not path.lower().endswith(self.allowed_suffixes):
+            raise HTTPException(status_code=404, detail="Not Found")
+        return await super().get_response(path, scope)
+
+
+for _url_path, _dir, _suffixes in [
+    ("/data/videos", DATA_DIR / "videos", (".mp4",)),                          # video camera ao (tua duoc - HTTP Range)
+    ("/storage/evidence", STORAGE_DIR / "evidence", (".jpg", ".jpeg", ".png")),  # anh bang chung
+    ("/storage/cctv_videos", STORAGE_DIR / "cctv_videos", (".mp4",)),           # video preview cu
+]:
+    _dir.mkdir(parents=True, exist_ok=True)
+    app.mount(_url_path, RestrictedStaticFiles(directory=str(_dir), allowed_suffixes=_suffixes),
+              name=_url_path.strip("/").replace("/", "_"))
 
 
 # ==============================================================================
@@ -95,29 +114,8 @@ def get_cameras():
     result = []
     for c in cameras:
         cam_id = c["camera_id"]
-        # Gan video cho camera
-        video_url = ""
-        if cam_id == "CAM-03":
-            preview_file = STORAGE_DIR / "cctv_videos" / "dock_boc_do_preview.mp4"
-            if preview_file.exists():
-                video_url = "/storage/cctv_videos/dock_boc_do_preview.mp4"
-            else:
-                video_url = "/data/videos/YTSave.to_YouTube_Media_DU4aGZdyJBI_warehouse-camera-hd-sdi_001_1080p.mp4"
-        elif cam_id == "CAM-01":
-            preview_file = STORAGE_DIR / "cctv_videos" / "vat_can_xe_nang_preview.mp4"
-            if preview_file.exists():
-                video_url = "/storage/cctv_videos/vat_can_xe_nang_preview.mp4"
-            else:
-                video_url = "/data/videos/VatCanChanLoiDiXeNang.mp4"
-        elif cam_id == "CAM-02":
-            preview_file = STORAGE_DIR / "cctv_videos" / "hanh_lang_thoat_hiem_preview_1.mp4"
-            if preview_file.exists():
-                video_url = "/storage/cctv_videos/hanh_lang_thoat_hiem_preview_1.mp4"
-            else:
-                video_url = "/data/videos/vat_can_chan_duong_di_thoat_hiem_1.mp4"
-        elif c.get("video_path"):
-            v_path = c["video_path"].replace("\\", "/").lstrip("/")
-            video_url = f"/{v_path}"
+        # Video dai dien: video nen dang dung cua camera (bang recordings), chua co thi video_path trong cau hinh
+        video_url = camera_video_url(db_manager, cam_id, c.get("video_path")) or ""
 
         result.append({
             "id": cam_id,
@@ -140,16 +138,9 @@ def get_events(camera_id: Optional[str] = None, date: Optional[str] = None):
         if ev.get("evidence_image"):
             evidence_url = "/" + ev["evidence_image"].replace("\\", "/")
 
-        ev_id = ev.get("event_id", "")
-        ev_video_url = ""
-        if ev_id in ["EVT-20261021-001", "EVT-20261021-002"]:
-            ev_video_url = "/storage/cctv_videos/hanh_lang_thoat_hiem_preview_2.mp4"
-        elif ev_id == "EVT-20261020-003":
-            ev_video_url = "/storage/cctv_videos/hanh_lang_thoat_hiem_preview_1.mp4"
-        elif ev.get("camera_id") == "CAM-01":
-            ev_video_url = "/storage/cctv_videos/vat_can_xe_nang_preview.mp4"
-        elif ev.get("camera_id") == "CAM-03":
-            ev_video_url = "/storage/cctv_videos/dock_boc_do_preview.mp4"
+        # Video chua su kien: theo recording_id / playback_log (khong gan cung ten file)
+        video = resolve_event_video(db_manager, ev) or {}
+        ev_video_url = video.get("url") or ""
 
         formatted.append({
             "id": ev["event_id"],
@@ -162,7 +153,7 @@ def get_events(camera_id: Optional[str] = None, date: Optional[str] = None):
             "severity": ev.get("severity", "Cao"),
             "status": ev.get("status", "UNRESOLVED"),
             "lifecycle_status": ev.get("lifecycle_status", "ENDED"),
-            "seek_second": ev.get("start_second", 0),
+            "seek_second": video.get("seek_second", ev.get("start_second", 0)),
             "evidenceUrl": evidence_url,
             "videoUrl": ev_video_url,
             "description": ev.get("description", "")
@@ -398,24 +389,16 @@ def handle_chat(req: ChatRequest):
                 if not ev:
                     continue
 
-                cur_seek = float(ev.get("start_second", 6.0))
+                # Xác định đúng tệp video + giây tua của sự kiện (recording_id / playback_log, không gán cứng)
+                video = resolve_event_video(db_manager, ev) or {}
+                ev_video_url = video.get("url") or ""
+                cur_seek = float(video.get("seek_second", ev.get("start_second") or 0))
                 cur_img = "/" + ev["evidence_image"].replace("\\", "/") if ev.get("evidence_image") else ""
 
                 if seek_sec is None:
                     seek_sec = cur_seek
                 if evidence_img is None and cur_img:
                     evidence_img = cur_img
-
-                # Xác định đúng tệp video tương ứng của sự kiện đó
-                ev_video_url = ""
-                if ev_id in ["EVT-20261021-001", "EVT-20261021-002"]:
-                    ev_video_url = "/storage/cctv_videos/hanh_lang_thoat_hiem_preview_2.mp4"
-                elif ev_id == "EVT-20261020-003":
-                    ev_video_url = "/storage/cctv_videos/hanh_lang_thoat_hiem_preview_1.mp4"
-                elif ev.get("camera_id") == "CAM-01":
-                    ev_video_url = "/storage/cctv_videos/vat_can_xe_nang_preview.mp4"
-                elif ev.get("camera_id") == "CAM-03":
-                    ev_video_url = "/storage/cctv_videos/dock_boc_do_preview.mp4"
 
                 matched_events.append({
                     "id": ev["event_id"],
@@ -468,14 +451,9 @@ def handle_chat(req: ChatRequest):
                 if num:
                     target_cam_id = f"CAM-{int(num):02d}"
 
-        # Neu da xac dinh duoc target_cam_id ma chua co video_url thi lay mac dinh cua cam do
+        # Neu da xac dinh duoc target_cam_id ma chua co video_url thi lay video nen dang dung cua cam do
         if not ev_video_target and target_cam_id:
-            if target_cam_id == "CAM-01":
-                ev_video_target = "/storage/cctv_videos/vat_can_xe_nang_preview.mp4"
-            elif target_cam_id == "CAM-02":
-                ev_video_target = "/storage/cctv_videos/hanh_lang_thoat_hiem_preview_2.mp4"
-            elif target_cam_id == "CAM-03":
-                ev_video_target = "/storage/cctv_videos/dock_boc_do_preview.mp4"
+            ev_video_target = camera_video_url(db_manager, target_cam_id) or None
 
         return ChatResponse(
             status="success",
@@ -560,6 +538,33 @@ def text_to_speech(text: str):
         return Response(content=mp3_bytes, media_type="audio/mpeg")
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Lỗi phát giọng nói: {str(e)}")
+
+
+# ==============================================================================
+# CAMERA AO (Task 5): bat cung server, tat sach khi Ctrl+C. Bat bang ENABLE_VIRTUAL_CAMERAS=true trong .env
+# ==============================================================================
+from src.cv_engine.camera_manager import camera_manager, virtual_cameras_enabled
+from src.services import alert_bus
+from src.api.stream import router as stream_router
+from src.api.admin import router as admin_router
+
+# Task 7: /api/v1/cameras/status, /api/v1/alerts/stream (SSE), timeline, events/{id}/playback
+# Task 8: /api/v1/admin/* (web quan tri: dang nhap, upload, lich phat) - giao dien tai /admin.html
+# (phai dang ky TRUOC khi mount "/" ben duoi, neu khong se bi trang web nuot mat duong dan)
+app.include_router(stream_router)
+app.include_router(admin_router)
+
+
+@app.on_event("startup")
+def start_virtual_cameras():
+    if virtual_cameras_enabled():
+        camera_manager.start_all()
+
+
+@app.on_event("shutdown")
+def stop_virtual_cameras():
+    camera_manager.stop_all()
+    alert_bus.get_bus().shutdown()
 
 
 # Mount thu muc web tai root '/' DE TRINH DUYET MO THANG VAO INDEX.HTML

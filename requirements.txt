@@ -24,3 +24,8 @@ pydantic>=2.6.0             # Xác thực dữ liệu đầu vào/ra
 
 # 4. Utilities (Tiện ích hỗ trợ)
 python-dotenv>=1.0.1        # Đọc biến môi trường từ file .env
+imageio-ffmpeg>=0.5.1       # Kèm sẵn ffmpeg: cắt video nền, chuyển mã H.264 (không cần cài ffmpeg hệ thống)
+
+# 5. Kiểm thử
+pytest>=8.0.0               # Chạy test trong thư mục tests/
+httpx>=0.27.0               # FastAPI TestClient + scripts/e2e_virtual_camera.py (gọi API / nghe SSE)
