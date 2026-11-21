@@ -42,3 +42,6 @@ web/node_modules/
 web/.next/
 web/out/
 web/dist/
+
+# Goi tai nguyen chia se rieng (khong day len git)
+*.zip
