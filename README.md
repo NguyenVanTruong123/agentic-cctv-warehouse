@@ -9,6 +9,14 @@
 Camera phát hiện vi phạm, và **Agent tự xử lý mà không cần ai hỏi**: xem ảnh bằng chứng, tra lịch sử tái phạm, đọc quy chế,
 soạn đề xuất và email, rồi quay lại kiểm tra hiện trường. Con người giữ quyền quyết định cuối cùng.
 
+## 🎬 Video demo (2 phút 28 giây)
+
+[![Xem video demo Agentic CCTV Warehouse](docs/demo/poster.jpg)](docs/demo/Video_Demo_AgenticCCTV.mp4)
+
+Bấm vào ảnh để xem video: camera phát hiện vi phạm, Agent tự điều tra và soạn đề xuất,
+quản đốc duyệt trên web hoặc qua Telegram, email kèm ảnh bằng chứng, Agent quay lại hiện trường,
+hỏi đáp tiếng Việt và báo cáo giao ca bằng file Word.
+
 ---
 
 ## 🤖 Điểm khác một chatbot hỏi đáp
