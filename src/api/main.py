@@ -7,7 +7,6 @@ FastAPI Backend Gateway - May chu tich hop toan dien cho He thong Giam sat Kho T
   4. Mount toan bo giao dien Frontend tai thu muc / de nguoi dung truy cap truc tiep tren trinh duyet.
 """
 
-import html
 from datetime import datetime
 import os
 import sys
@@ -28,6 +27,8 @@ from src.agent.graph import chat_with_agent
 from src.agent.tools import IS_ADMIN
 from src.agent.proactive import proactive_agent
 from src.agent.journal import journal
+from src.agent import actions as agent_actions
+from src.agent.telegram_bot import telegram_bot
 from src.agent.report import build_shift_report
 from src.agent.report_docx import build_docx
 from src.api.admin import require_admin
@@ -298,66 +299,25 @@ def list_agent_briefs():
     return proactive_agent.list()
 
 
+def _run_action(name: str, brief_id: str, **kwargs):
+    try:
+        return agent_actions.ACTIONS[name](brief_id, **kwargs)
+    except agent_actions.ActionError as e:
+        raise HTTPException(status_code=e.status, detail=e.message)
+
+
 @app.post("/api/v1/agent/briefs/{brief_id}/approve")
 def approve_agent_brief(brief_id: str, req: ApproveBriefRequest, _: str = Depends(require_admin)):
     """Quan doc duyet -> gui email Agent da soan (co the da sua) va chuyen su kien sang dang xu ly."""
-    brief = proactive_agent.claim(brief_id, "SENT")
-    if brief is None:
-        raise HTTPException(status_code=409, detail="Đề xuất không còn chờ duyệt")
-    ev = db_manager.get_event_by_id(brief["event_id"])
-    if not ev:
-        proactive_agent.release(brief_id)
-        raise HTTPException(status_code=404, detail=f"Không tìm thấy sự kiện {brief['event_id']}")
-    draft = email_service.compose_dispatch_email(event=ev, custom_subject=brief["email_subject"],
-                                                 custom_message=req.email_body or brief["email_body"])
-    res = email_service.send_email(recipient=draft["recipient"], subject=draft["subject"],
-                                   body_html=draft["body_html"], body_text=draft["body_text"],
-                                   evidence_path=draft["evidence_path"])
-    if not res.get("success"):
-        proactive_agent.release(brief_id)
-        raise HTTPException(status_code=502, detail=f"Lỗi gửi email: {res.get('error')}")
-    db_manager.update_event_status(ev["event_id"], "IN_PROGRESS")
-    journal.add("Duyệt và gửi email", f"Gửi tới {res['recipient']}", ev["camera_id"], ev["event_id"], "Quản đốc")
-    return {"ok": True, "recipient": res["recipient"]}
+    return _run_action("approve", brief_id, email_body=req.email_body)
 
 
-@app.post("/api/v1/agent/briefs/{brief_id}/dismiss")
-def dismiss_agent_brief(brief_id: str, _: str = Depends(require_admin)):
-    brief = proactive_agent.claim(brief_id, "DISMISSED")
-    if brief is None:
-        raise HTTPException(status_code=409, detail="Đề xuất không còn chờ duyệt")
-    journal.add("Bỏ qua đề xuất", "", brief["camera_id"], brief["event_id"], "Quản đốc")
-    return {"ok": True}
-
-
-@app.post("/api/v1/agent/briefs/{brief_id}/close")
-def close_agent_brief(brief_id: str, _: str = Depends(require_admin)):
-    brief = proactive_agent.claim_followup(brief_id, "CLOSE")
-    if brief is None:
-        raise HTTPException(status_code=409, detail="Không có đề xuất đóng sự kiện")
-    db_manager.update_event_status(brief["event_id"], "RESOLVED")
-    journal.add("Đóng sự kiện", "Theo đề xuất của Agent", brief["camera_id"], brief["event_id"], "Quản đốc")
-    return {"ok": True}
-
-
-@app.post("/api/v1/agent/briefs/{brief_id}/escalate")
-def escalate_agent_brief(brief_id: str, _: str = Depends(require_admin)):
-    brief = proactive_agent.claim_followup(brief_id, "ESCALATE")
-    if brief is None:
-        raise HTTPException(status_code=409, detail="Không có đề xuất leo thang")
-    follow = brief["followup"]
-    recipient = os.getenv("MANAGER_EMAIL") or email_service.default_recipient
-    res = _send_text_email(recipient, follow["email_subject"], follow["email_body"])
-    if not res.get("success"):
-        proactive_agent.release_followup(brief_id)
-        raise HTTPException(status_code=502, detail=f"Lỗi gửi email: {res.get('error')}")
-    journal.add("Leo thang", f"Gửi tới {recipient}", brief["camera_id"], brief["event_id"], "Quản đốc")
-    return {"ok": True, "recipient": recipient}
-
-
-def _send_text_email(recipient: str, subject: str, body: str) -> Dict[str, Any]:
-    safe = html.escape(body).replace("\n", "<br>")
-    return email_service.send_email(recipient=recipient, subject=subject, body_html=safe, body_text=body)
+@app.post("/api/v1/agent/briefs/{brief_id}/{action}")
+def act_on_agent_brief(brief_id: str, action: str, _: str = Depends(require_admin)):
+    """dismiss = bo qua de xuat; close = dong su kien; escalate = gui email leo thang (theo de xuat theo doi)."""
+    if action not in ("dismiss", "close", "escalate"):
+        raise HTTPException(status_code=404, detail="Không có thao tác này")
+    return _run_action(action, brief_id)
 
 
 class ShiftReportRequest(BaseModel):
@@ -395,8 +355,8 @@ def export_shift_report(req: ShiftReportFileRequest):
 
 @app.post("/api/v1/agent/shift-report/send")
 def send_shift_report(req: ShiftReportRequest, _: str = Depends(require_admin)):
-    recipient = os.getenv("MANAGER_EMAIL") or email_service.default_recipient
-    res = _send_text_email(recipient, req.subject, req.body)
+    recipient = agent_actions.manager_email()
+    res = agent_actions.send_text_email(recipient, req.subject, req.body)
     if not res.get("success"):
         raise HTTPException(status_code=502, detail=f"Lỗi gửi email: {res.get('error')}")
     journal.add("Gửi báo cáo giao ca", f"Gửi tới {recipient}", actor="Quản đốc")
@@ -695,6 +655,7 @@ def start_virtual_cameras():
     if virtual_cameras_enabled():
         if os.getenv("AGENT_PROACTIVE", "true").lower() != "false":
             proactive_agent.start()      # dang ky truoc khi camera phat canh bao dau tien
+            telegram_bot.start()          # tu bo qua neu chua co TELEGRAM_BOT_TOKEN
         camera_manager.start_all()
 
 
@@ -702,6 +663,7 @@ def start_virtual_cameras():
 def stop_virtual_cameras():
     camera_manager.stop_all()
     proactive_agent.stop()
+    telegram_bot.stop()
     alert_bus.get_bus().shutdown()
 
 

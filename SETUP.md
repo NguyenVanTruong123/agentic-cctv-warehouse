@@ -184,6 +184,25 @@ hệ thống (`winget install Gyan.FFmpeg`) chỉ cần nếu muốn chạy lệ
 
 Log camera ảo: `storage/logs/camera.log`.
 
+## 6c. Nhận cảnh báo trên điện thoại qua Telegram (tùy chọn)
+
+Agent gửi ảnh vi phạm + nhận định + nút **Duyệt và gửi email / Bỏ qua** về Telegram. Bấm trên điện thoại = bấm trên web.
+
+1. Cài Telegram, tìm **@BotFather**, gửi `/newbot`, đặt tên → nhận **mã bot** dạng `123456:ABC...`.
+2. Thêm vào `.env` (**không gửi mã này cho ai, không commit**):
+   ```env
+   TELEGRAM_BOT_TOKEN=<mã bot>
+   ```
+3. Khởi động lại server, mở bot vừa tạo trên điện thoại, gửi `/start` → bot trả lời **mã chat** của bạn.
+4. Thêm vào `.env` rồi khởi động lại server lần nữa:
+   ```env
+   TELEGRAM_CHAT_ID=<mã chat>
+   ```
+5. Gửi `/start` lần nữa, bot báo "Bot đã kết nối" là xong. Thử: `python scripts/play_incident.py CAM-04 REC-0009`.
+
+Chỉ tài khoản có mã chat trên mới bấm được nút. Máy chạy server cần có mạng, không cần mở cổng.
+Ảnh bằng chứng sẽ được gửi qua máy chủ Telegram.
+
 ## 7. Các script hữu ích (không bắt buộc)
 
 | Lệnh | Tác dụng |

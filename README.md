@@ -27,7 +27,9 @@ flowchart LR
     BUS --> SEE[1. Xem ảnh bằng chứng<br/>Gemini]
     SEE --> INV[2. Điều tra bằng công cụ<br/>lịch sử · quy chế · sổ sự kiện]
     INV --> PRO[3. Đề xuất + bản thảo email]
-    PRO --> HUMAN{Quản đốc duyệt?}
+    PRO --> HUMAN{Quản đốc duyệt?<br/>web hoặc điện thoại}
+    PRO -->|ảnh + nút bấm| PHONE[📱 Telegram]
+    PHONE --> HUMAN
     HUMAN -->|Duyệt| MAIL[Gửi email<br/>sự kiện: Đang xử lý]
     HUMAN -->|Bỏ qua| LOG[(Nhật ký Agent)]
     PRO -->|sau 60 giây| FOLLOW{4. Còn vi phạm?}
@@ -43,6 +45,7 @@ flowchart LR
 - **Xác minh bằng ảnh** (`vision.py`): mô tả hiện trường theo đúng quy định của từng loại lỗi; nghi báo nhầm thì gắn nhãn "Cần kiểm tra lại".
 - **Theo dõi sau cảnh báo**: hết vi phạm → đề xuất đóng; còn → đề xuất leo thang.
 - **Báo cáo giao ca** (`report.py`): số liệu tính từ database (không để LLM tự đếm), LLM viết nhận xét; sửa được trước khi gửi email hoặc **tải file Word** có bảng việc tồn và ảnh bằng chứng.
+- **Duyệt trên điện thoại** (`telegram_bot.py`): ảnh khoanh đỏ và nút Duyệt / Bỏ qua về Telegram; bấm ở đâu thì nơi còn lại tự cập nhật.
 - **Nhật ký Agent** (`journal.py`, trang `/agent.html`): thời gian phản ứng, số đề xuất, duyệt, bỏ qua.
 - **Chatbot tiếng Việt** (`graph.py`): tra cứu sự kiện, thống kê, quy chế, cập nhật trạng thái, soạn và gửi email, lập báo cáo; nói và nghe bằng giọng nói.
 
@@ -103,8 +106,9 @@ python scripts/play_incident.py CAM-04 REC-0009
 
 1. Khung đỏ quanh người không mặc áo, popup vi phạm.
 2. Thẻ **Agent trực ca** hiện ra; mở "các bước đã làm" để xem Agent tự gọi công cụ.
-3. Chờ khoảng 1 phút: Agent quay lại và đề xuất đóng sự kiện.
-4. Bấm **📋 Báo cáo giao ca**, sau đó mở **📖 Nhật ký Agent**.
+3. Nếu đã cài Telegram: điện thoại rung, có ảnh vi phạm và nút duyệt.
+4. Chờ khoảng 1 phút: Agent quay lại và đề xuất đóng sự kiện.
+5. Bấm **📋 Báo cáo giao ca**, sau đó mở **📖 Nhật ký Agent**.
 
 Cùng camera, cùng lỗi thì Agent chỉ báo lại sau 5 phút (`AGENT_COOLDOWN_SECONDS`).
 
@@ -116,6 +120,7 @@ Cùng camera, cùng lỗi thì Agent chỉ báo lại sau 5 phút (`AGENT_COOLDO
 | `AGENT_VISION` | `true` | Gửi ảnh bằng chứng cho Gemini xác minh (ảnh được gửi tới Google) |
 | `AGENT_FOLLOWUP_SECONDS` | `60` | Sau bao lâu Agent quay lại kiểm tra |
 | `AGENT_COOLDOWN_SECONDS` | `300` | Chống báo dồn |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | (trống) | Nhận và duyệt đề xuất trên Telegram (cách tạo bot: SETUP.md mục 6c) |
 | `MANAGER_EMAIL` | (trống) | Nhận email leo thang và báo cáo giao ca |
 | `SMTP_*`, `DEFAULT_DISPATCH_RECIPIENT` | | Cần để gửi email thật |
 

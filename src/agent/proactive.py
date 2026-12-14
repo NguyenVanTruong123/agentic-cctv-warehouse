@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import threading
 import time
 import uuid
@@ -79,7 +80,10 @@ phai TU xu ly, khong co ai hoi ban. Viet tieng Viet co dau.
 Quy trinh: (1) get_violation_history de biet co tai pham khong; (2) get_violation_policy de biet quy dinh va muc phat;
 (3) chi khi can thi query_safety_events; (4) BAT BUOC ket thuc bang submit_incident_brief.
 Cach xep uu tien: KHẨN CẤP = loi CRITICAL, su kien leo thang, hoac tai pham tu 3 lan trong ngay; CAO = loi HIGH;
-con lai THƯỜNG. Tai pham cang nhieu thi giong email cang nghiem. Chi dung so lieu lay tu tool, khong bia."""
+con lai THƯỜNG. Tai pham cang nhieu thi giong email cang nghiem. Chi dung so lieu lay tu tool, khong bia.
+VIET NGAN, nguoi doc dang xem tren dien thoai: assessment toi da 2 cau (duoi 250 ky tu), recommended_action
+1 cau (duoi 150 ky tu), khong liet ke tung gio vi pham, khong nhac lai muc do / muc uu tien trong assessment. Trong moi noi dung KHONG dung ma tieng Anh
+(UNIFORM_PPE_VIOLATION, ONGOING, UNRESOLVED, HIGH...), chi dung ten tieng Viet."""
 
 
 class _State(TypedDict):
@@ -142,7 +146,7 @@ def investigate(alert: Dict[str, Any], models: Optional[list] = None,
     try:
         final = graph.compile().invoke(state, config={"recursion_limit": 2 * MAX_TURNS + 1})
         if final.get("brief"):
-            return {**final["brief"], "steps": final["steps"], "source": "llm"}
+            return _enforce_priority(alert, {**final["brief"], "steps": final["steps"], "source": "llm"})
         logger.warning("Agent truc ca: LLM khong nop phieu -> dung luat co san")
     except Exception as e:  # noqa: BLE001
         logger.warning("Agent truc ca: LLM that bai (%s) -> dung luat co san", e)
@@ -170,12 +174,25 @@ def _summarize(name: str, result: str) -> str:
     return text[:110] + ("…" if len(text) > 110 else "")
 
 
+def _priority(alert: Dict[str, Any], today: int) -> str:
+    """Quy tắc ưu tiên tính bằng code, không để LLM tự chọn."""
+    urgent = alert.get("type") == "EVENT_ESCALATED" or alert.get("severity") == "CRITICAL" or today >= 3
+    return "KHẨN CẤP" if urgent else ("CAO" if alert.get("severity") == "HIGH" else "THƯỜNG")
+
+
+def _enforce_priority(alert: Dict[str, Any], brief: Dict[str, Any]) -> Dict[str, Any]:
+    history = get_violation_history.invoke({"camera_id": alert.get("camera_id"),
+                                            "violation_type": alert.get("violation_type")})
+    priority = _priority(alert, json.loads(history)["hom_nay"])
+    subject = re.sub(r"^\s*\[[^\]]*\]\s*", "", str(brief.get("email_subject") or ""))     # bỏ nhãn LLM tự ghi
+    return {**brief, "priority": priority, "email_subject": f"[{priority}] {subject}"}
+
+
 def _rule_brief(alert: Dict[str, Any]) -> Dict[str, Any]:
     cam, name = alert.get("camera_id"), alert.get("violation_name") or alert.get("violation_type")
     history = get_violation_history.invoke({"camera_id": cam, "violation_type": alert.get("violation_type")})
     today = json.loads(history)["hom_nay"]
-    urgent = alert.get("type") == "EVENT_ESCALATED" or alert.get("severity") == "CRITICAL" or today >= 3
-    priority = "KHẨN CẤP" if urgent else ("CAO" if alert.get("severity") == "HIGH" else "THƯỜNG")
+    priority = _priority(alert, today)
     return {
         "priority": priority,
         "assessment": f"{name} tại {cam}. Đây là lần thứ {today} trong ngày ở camera này.",
@@ -282,6 +299,13 @@ class ProactiveAgent:
     def _log(self, action: str, detail: str, item: Dict[str, Any], actor: str = "Agent",
              seconds: Optional[float] = None) -> None:
         self.journal.add(action, detail, item.get("camera_id"), item.get("event_id"), actor, seconds)
+
+    def publish(self, brief_id: str) -> None:
+        """Phat lai trang thai moi cua 1 de xuat (web va Telegram cap nhat nut bam)."""
+        with self._lock:
+            brief = dict(self.briefs[brief_id]) if brief_id in self.briefs else None
+        if brief:
+            self._publish(brief)
 
     def _publish(self, brief: Dict[str, Any]) -> None:
         self.bus.publish_alert({"type": "AGENT_BRIEF", "camera_id": brief["camera_id"], "brief": dict(brief)})

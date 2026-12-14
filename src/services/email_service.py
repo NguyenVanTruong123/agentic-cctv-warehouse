@@ -53,12 +53,14 @@ class EmailService:
         date_str = event.get("date", datetime.now().strftime("%Y-%m-%d"))
         evt_id = event.get("event_id", "EVT-CCTV")
         duration = event.get("duration_seconds", 30)
+        status_text = {"IN_PROGRESS": "ĐANG XỬ LÝ", "RESOLVED": "ĐÃ XỬ LÝ"}.get(event.get("status"), "CHƯA XỬ LÝ")
+        is_obstruction = "OBSTRUCT" in str(event.get("violation_type", "")).upper()
 
         # 1. Tieu de do AI tu soan hoac dung tieu de mac dinh
         if custom_subject and custom_subject.strip():
             subject = custom_subject.strip()
         else:
-            subject = f"🚨 [YÊU CẦU GIẢI TỎA KHẨN CẤP] {v_name.upper()} TẠI {cam_id} - {date_str}"
+            subject = f"🚨 [CẢNH BÁO AN TOÀN] {v_name.upper()} TẠI {cam_id} - {date_str}"
 
         sup_display = supervisor_name or "Tổ trưởng & Bộ phận Vận hành phụ trách khu vực"
 
@@ -67,16 +69,16 @@ class EmailService:
             ai_message_text = custom_message.strip()
             ai_message_html = ai_message_text.replace("\n", "<br>")
         else:
-            ai_message_text = (
-                "1. Cử nhân viên di dời vật cản ra khỏi lối thoát hiểm trong vòng 05 phút.\n"
-                "2. Đảm bảo toàn bộ tuyến hành lang thông thoáng theo quy chuẩn an toàn PCCC.\n"
-                "3. Hệ thống camera sẽ tự động quét lại và ghi nhận thời điểm hoàn thành giải tỏa."
-            )
-            ai_message_html = (
-                "1. Cử nhân viên di dời vật cản ra khỏi lối thoát hiểm trong vòng <strong>05 phút</strong>.<br>"
-                "2. Đảm bảo toàn bộ tuyến hành lang thông thoáng theo quy chuẩn an toàn PCCC.<br>"
-                "3. Hệ thống camera sẽ tự động quét lại và ghi nhận thời điểm hoàn thành giải tỏa."
-            )
+            steps = ([
+                "Cử nhân viên di dời vật cản ra khỏi khu vực trong vòng 05 phút.",
+                "Đảm bảo toàn bộ tuyến đi thông thoáng theo quy chuẩn an toàn PCCC.",
+            ] if is_obstruction else [
+                "Đến hiện trường nhắc nhở và yêu cầu người vi phạm chấn chỉnh ngay.",
+                "Ghi nhận và xử lý theo quy chế an toàn của kho.",
+            ]) + ["Hệ thống camera sẽ tiếp tục theo dõi và ghi nhận kết quả."]
+            numbered = [f"{i}. {text}" for i, text in enumerate(steps, 1)]
+            ai_message_text = "\n".join(numbered)
+            ai_message_html = "<br>".join(numbered)
 
         # Evidence path
         raw_img = event.get("evidence_image", "")
@@ -88,15 +90,15 @@ class EmailService:
                 evidence_abs = candidate
 
         plain_text = f"""
-[YÊU CẦU GIẢI TỎA KHẨN CẤP TẠI HIỆN TRƯỜNG]
+[CẢNH BÁO VI PHẠM AN TOÀN TẠI HIỆN TRƯỜNG]
 Kính gửi: {sup_display}
 
-Hệ thống Camera Giám sát An toàn Nhà kho Thông minh phát hiện sự cố an toàn ĐANG DIỄN RA:
+Hệ thống Camera Giám sát An toàn Nhà kho Thông minh phát hiện vi phạm:
 - Mã sự kiện: {evt_id}
 - Vị trí: {location} ({cam_id})
 - Loại vi phạm: {v_name}
 - Thời điểm bắt đầu: {date_str} lúc {start_time}
-- Trạng thái hiện trường: ĐANG DIỄN RA (ONGOING) - Kéo dài ~{duration} giây
+- Trạng thái: {status_text} - Thời lượng ghi nhận ~{duration} giây
 
 CHỈ ĐẠO XỬ LÝ TỪ QUẢN ĐỐC:
 {ai_message_text}
@@ -135,14 +137,14 @@ Hệ thống Giám sát An toàn CCTV - Trung tâm Điều hành Kho vận.
 <body>
   <div class="container">
     <div class="header">
-      <h1>🚨 YÊU CẦU GIẢI TỎA KHẨN CẤP</h1>
+      <h1>🚨 CẢNH BÁO VI PHẠM AN TOÀN</h1>
       <p>Hệ thống Giám sát An toàn Nhà kho Thông minh (CCTV AI)</p>
     </div>
     
     <div class="body-content">
       <div class="alert-box">
         <strong>Kính gửi: {sup_display}</strong><br>
-        Hệ thống phát hiện chướng ngại vật chiếm dụng khu vực an toàn PCCC đang ở trạng thái <strong>CHƯA GIẢI TỎA</strong>. Đề nghị có mặt xử lý ngay!
+        Hệ thống phát hiện vi phạm <strong>{v_name}</strong> tại {cam_id}. Đề nghị có mặt xử lý ngay!
       </div>
 
       <table>
@@ -163,8 +165,8 @@ Hệ thống Giám sát An toàn CCTV - Trung tâm Điều hành Kho vận.
           <td>{date_str} lúc <strong>{start_time}</strong> (kéo dài ~{duration}s)</td>
         </tr>
         <tr>
-          <th>Trạng thái hiện trường</th>
-          <td><span class="badge-ongoing">🔴 ĐANG DIỄN RA (ONGOING)</span></td>
+          <th>Trạng thái</th>
+          <td><span class="badge-ongoing">{status_text}</span></td>
         </tr>
       </table>
 
@@ -247,7 +249,11 @@ Hệ thống Giám sát An toàn CCTV - Trung tâm Điều hành Kho vận.
             # Ket noi SMTP Gmail
             server = smtplib.SMTP(self.host, self.port, timeout=15)
             server.starttls()
-            server.login(self.sender_email, self.app_password)
+            # AUTH PLAIN truc tiep: server.login() thu them cach khac sau khi bi tu choi, Gmail ngat ket noi
+            # va che mat loi that (sai mat khau ung dung).
+            server.ehlo()
+            server.user, server.password = self.sender_email, self.app_password
+            server.auth("PLAIN", server.auth_plain)
             server.sendmail(self.sender_email, [recipient], msg.as_string())
             server.quit()
 
@@ -262,6 +268,9 @@ Hệ thống Giám sát An toàn CCTV - Trung tâm Điều hành Kho vận.
 
         except Exception as e:
             err_msg = str(e)
+            if isinstance(e, smtplib.SMTPAuthenticationError):
+                err_msg = ("Gmail từ chối đăng nhập: SMTP_APP_PASSWORD sai, đã bị thu hồi hoặc không thuộc "
+                           "tài khoản SMTP_SENDER_EMAIL. Tạo mật khẩu ứng dụng mới rồi khởi động lại server.")
             print(f"[EMAIL ERROR] Gui email that bai: {err_msg}")
             return {
                 "success": False,

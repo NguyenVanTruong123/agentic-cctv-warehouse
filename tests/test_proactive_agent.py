@@ -48,7 +48,11 @@ class FakeModel:
 BRIEF = {"priority": "CAO", "assessment": "a", "recommended_action": "b", "email_subject": "s", "email_body": "t"}
 
 
-def test_agent_tu_goi_tool_roi_nop_phieu():
+def test_agent_tu_goi_tool_roi_nop_phieu(monkeypatch):
+    class LanDau:                                  # khong phu thuoc so vi pham dang co trong database
+        def invoke(self, args):
+            return '{"hom_nay": 1}'
+    monkeypatch.setattr(proactive, "get_violation_history", LanDau())
     model = FakeModel(("get_violation_history", {"camera_id": "CAM-04", "violation_type": "UNIFORM_PPE_VIOLATION"}),
                       ("submit_incident_brief", BRIEF))
     out = proactive.investigate(ALERT, [model])
@@ -121,3 +125,12 @@ def test_xuat_bao_cao_word(tmp_path):
     text = [p.text for p in Document(io.BytesIO(data)).paragraphs]
     assert "BÁO CÁO GIAO CA AN TOÀN KHO NGÀY 2026-01-01" in text and "CAM-04: 1" in text
     assert "Không còn việc tồn." in text
+
+
+def test_muc_uu_tien_tinh_bang_code_khong_theo_llm():
+    from src.agent import proactive
+    alert = {"camera_id": "CAM-KHONG-CO", "violation_type": "X", "severity": "CRITICAL"}
+    brief = proactive._enforce_priority(alert, {"priority": "THƯỜNG", "email_subject": "[CẢNH BÁO] Thiếu áo"})
+    assert brief["priority"] == "KHẨN CẤP" and brief["email_subject"] == "[KHẨN CẤP] Thiếu áo"
+    assert proactive._priority({"severity": "HIGH"}, 3) == "KHẨN CẤP"
+    assert proactive._priority({"severity": "HIGH"}, 2) == "CAO"
