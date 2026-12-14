@@ -130,7 +130,7 @@ function buildResultCard(e, code) {
   
   [['Mã sự kiện', e.id], 
    ['Video / camera', e.source || '—'], 
-   ['Thời điểm', typeof e.time === 'number' ? fmtDuration(e.time) + ` (giây thứ ${e.time})` : '—'],
+   ['Thời điểm', e.at || (typeof e.time === 'number' ? fmtDuration(e.time) + ` (giây thứ ${e.time})` : '—')],
    ['Loại vi phạm', e.type], 
    ['Mức cảnh báo', e.level]
   ].forEach(([k, v]) => { 

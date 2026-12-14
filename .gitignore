@@ -51,3 +51,6 @@ web/dist/
 
 # Goi tai nguyen chia se rieng (khong day len git)
 *.zip
+storage/agent_briefs.json
+storage/agent_briefs.tmp
+storage/backup/

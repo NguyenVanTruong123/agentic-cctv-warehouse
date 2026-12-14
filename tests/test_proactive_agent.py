@@ -134,3 +134,15 @@ def test_muc_uu_tien_tinh_bang_code_khong_theo_llm():
     assert brief["priority"] == "KHẨN CẤP" and brief["email_subject"] == "[KHẨN CẤP] Thiếu áo"
     assert proactive._priority({"severity": "HIGH"}, 3) == "KHẨN CẤP"
     assert proactive._priority({"severity": "HIGH"}, 2) == "CAO"
+
+
+def test_khoi_dong_lai_van_giu_de_xuat(tmp_path):
+    from src.agent import proactive
+    store = tmp_path / "briefs.json"
+    first = proactive.ProactiveAgent(bus=alert_bus.AlertBus(), models=[], journal=FakeJournal(), store=store)
+    first.on_alert(ALERT)
+    again = proactive.ProactiveAgent(bus=alert_bus.AlertBus(), models=[], journal=FakeJournal(), store=store)
+    again.start()
+    assert [b["brief_id"] for b in again.list()] == [b["brief_id"] for b in first.list()]
+    assert again.claim(again.list()[0]["brief_id"], "SENT")
+    again.stop()

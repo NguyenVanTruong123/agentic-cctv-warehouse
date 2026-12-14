@@ -21,6 +21,7 @@ import time
 import uuid
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from datetime import datetime
 from typing import Annotated, Any, Dict, List, Optional, TypedDict
 
@@ -212,7 +213,8 @@ class ProactiveAgent:
 
     def __init__(self, bus: Optional[alert_bus.AlertBus] = None, models: Optional[list] = None,
                  cooldown: float = COOLDOWN_SECONDS, vision=None, journal=None,
-                 followup_seconds: float = 0, db=None):
+                 followup_seconds: float = 0, db=None, store: Optional[Path] = None):
+        self.store = store                        # file giu de xuat qua lan khoi dong lai; None = chi trong bo nho
         self.bus = bus or alert_bus.get_bus()
         self.models = models
         self.cooldown = cooldown
@@ -228,6 +230,7 @@ class ProactiveAgent:
 
     def start(self) -> None:
         if self._executor is None:
+            self._load()
             self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="agent-truc-ca")
             self.bus.add_listener(self.on_alert, types=TRIGGERS)
             logger.info("Agent truc ca da san sang")
@@ -307,7 +310,32 @@ class ProactiveAgent:
         if brief:
             self._publish(brief)
 
+    def _load(self) -> None:
+        if not self.store or not self.store.is_file():
+            return
+        try:
+            saved = json.loads(self.store.read_text(encoding="utf-8"))
+            with self._lock:
+                for brief in saved:
+                    self.briefs.setdefault(brief["brief_id"], brief)
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            logger.warning("Khong doc duoc de xuat da luu: %s", e)
+
+    def _save(self) -> None:
+        if not self.store:
+            return
+        with self._lock:
+            data = json.dumps(list(self.briefs.values())[-50:], ensure_ascii=False)
+            try:
+                self.store.parent.mkdir(parents=True, exist_ok=True)
+                temp = self.store.with_suffix(".tmp")
+                temp.write_text(data, encoding="utf-8")
+                temp.replace(self.store)               # ghi nguyen ven, khong de file do dang
+            except OSError as e:
+                logger.warning("Khong luu duoc de xuat: %s", e)
+
     def _publish(self, brief: Dict[str, Any]) -> None:
+        self._save()
         self.bus.publish_alert({"type": "AGENT_BRIEF", "camera_id": brief["camera_id"], "brief": dict(brief)})
 
     def follow_up(self, brief_id: str) -> Optional[Dict[str, Any]]:
@@ -315,6 +343,10 @@ class ProactiveAgent:
         with self._lock:
             brief = self.briefs.get(brief_id)
         if not brief or brief["status"] == "DISMISSED":
+            return None
+        with self._lock:      # da co de xuat moi hon cho cung su kien (leo thang) -> de no theo doi, tranh bao 2 lan
+            same = [b["brief_id"] for b in self.briefs.values() if b["event_id"] == brief["event_id"]]
+        if same and same[-1] != brief_id:
             return None
         try:
             event = self.db.get_event_by_id(brief["event_id"])
@@ -372,4 +404,5 @@ class ProactiveAgent:
                 self.briefs[brief_id]["status"] = "PENDING"
 
 
-proactive_agent = ProactiveAgent(vision=describe_evidence, followup_seconds=FOLLOWUP_SECONDS)
+proactive_agent = ProactiveAgent(vision=describe_evidence, followup_seconds=FOLLOWUP_SECONDS,
+                                 store=Path(__file__).resolve().parents[2] / "storage" / "agent_briefs.json")

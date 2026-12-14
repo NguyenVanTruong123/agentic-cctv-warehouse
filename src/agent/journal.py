@@ -47,6 +47,9 @@ class Journal:
         rows = self._run("SELECT action, COUNT(*) n, AVG(seconds) s FROM agent_actions WHERE ts LIKE ? GROUP BY action",
                          (day + "%",))
         count = {r["action"]: r["n"] for r in rows}
+        if "Phát hiện" in count:      # 1 su kien co the duoc bao 2 lan (moi + leo thang): chi dem 1
+            count["Phát hiện"] = self._run("SELECT COUNT(DISTINCT event_id) n FROM agent_actions "
+                                           "WHERE ts LIKE ? AND action = 'Phát hiện'", (day + "%",))[0]["n"]
         speed = next((r["s"] for r in rows if r["action"] == "Đề xuất"), None)
         return {"date": day, "counts": count, "avg_seconds_to_propose": round(speed, 1) if speed is not None else None}
 

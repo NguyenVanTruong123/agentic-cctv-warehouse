@@ -502,7 +502,9 @@ def handle_chat(req: ChatRequest, request: Request):
                     "source": f"{ev['camera_id']} ({ev['violation_type']})",
                     "time": cur_seek,
                     "type": ev.get("violation_name", ev["violation_type"]),
-                    "level": ev.get("severity", "Cao"),
+                    "at": " ".join(x for x in (ev.get("date"), ev.get("start_timestamp")) if x),   # gio that
+                    "level": {"CRITICAL": "Nghiêm trọng", "HIGH": "Cao", "MEDIUM": "Trung bình",
+                              "LOW": "Thấp"}.get(ev.get("severity"), ev.get("severity") or "Cao"),
                     "lifecycle_status": ev.get("lifecycle_status", "ENDED"),
                     "status": "Đã xử lý" if ev.get("status") in ["RESOLVED", "PROCESSED", "DONE"] else "Chưa xử lý",
                     "evidenceUrl": cur_img,

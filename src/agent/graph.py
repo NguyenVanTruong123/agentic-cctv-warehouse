@@ -233,8 +233,8 @@ def chat_with_agent(user_message: str, history: list = None, active_camera: str 
         "active_camera": active_camera
     }
 
-    # Gioi han recursion_limit = 6 de chong lap vo tan
-    final_state = agent_app.invoke(initial_state, config={"recursion_limit": 6})
+    # Gioi han so buoc de chong lap vo tan (du cho vai luot goi tool lien tiep)
+    final_state = agent_app.invoke(initial_state, config={"recursion_limit": 12})
     final_reply = final_state["messages"][-1].content
     if isinstance(final_reply, list):
         final_reply = "".join(

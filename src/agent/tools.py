@@ -27,9 +27,9 @@ def query_safety_events(
     Tra cuu danh sach cac su kien vi pham an toan kho bai tu Database SQLite.
     
     Tham so:
-      - camera_id: Ma camera can loc (VD: 'CAM-01' xe nang, 'CAM-02' hanh lang thoat hiem, 'CAM-03' dock boc do). De trong de tim toan bo.
-      - date: Ngay dien ra su kien theo dinh dang YYYY-MM-DD (VD: '2026-10-21'). BAT BUOC phai co yeu to thoi gian tu nguoi dung, khong tu doan ngay.
-      - violation_type: Ma loai vi pham cu the (VD: 'EMERGENCY_EXIT_OBSTRUCTION', 'PATHWAY_OBSTRUCTION', 'DANGER_ZONE_INTRUSION').
+      - camera_id: Ma camera can loc (VD: 'CAM-01', 'CAM-04'). De trong de tim toan bo.
+      - date: Ngay theo dinh dang YYYY-MM-DD (VD: '2026-10-21'). De trong = toan bo lich su.
+      - violation_type: Ma loai vi pham cu the (VD: 'EMERGENCY_EXIT_OBSTRUCTION', 'PATHWAY_OBSTRUCTION', 'DANGER_ZONE_INTRUSION', 'UNIFORM_PPE_VIOLATION').
       - status: Trang thai hanh chinh/xu phat: 'UNRESOLVED' (chua phat) hoac 'RESOLVED' (da phat).
       - lifecycle_status: Trang thai hien truong: 'ONGOING' (vat can dang chiem loi) hoac 'ENDED' (vat can da duoc don ra ngoai).
       - start_time: Gio bat dau theo dinh dang HH:MM:SS (VD: '14:00:00').
@@ -42,6 +42,8 @@ def query_safety_events(
         vt_upper = target_vt.upper().strip()
         if any(k in vt_upper for k in ["THOAT_HIEM", "EMERGENCY", "EXIT", "PCCC"]):
             target_vt = "EMERGENCY_EXIT_OBSTRUCTION"
+        elif any(k in vt_upper for k in ["PPE", "UNIFORM", "BAO_HO", "AO"]):
+            target_vt = "UNIFORM_PPE_VIOLATION"
 
     events = db_manager.query_events(
         camera_id=camera_id,
@@ -247,8 +249,8 @@ def draft_dispatch_email(
         "camera_id": target_event["camera_id"],
         "recipient": draft["recipient"],
         "subject": draft["subject"],
-        "ai_generated_message": email_body or "Yêu cầu giải tỏa vật cản theo quy chuẩn an toàn trong vòng 5 phút.",
-        "summary": f"Yêu cầu giải tỏa {target_event.get('violation_name', 'vật cản')} tại {target_event.get('location', camera_id)} (Bắt đầu: {target_event.get('start_timestamp')})",
+        "ai_generated_message": email_body or "Đề nghị kiểm tra hiện trường, khắc phục và phản hồi lại.",
+        "summary": f"Cảnh báo {target_event.get('violation_name', 'vi phạm')} tại {target_event.get('location', camera_id)} (Bắt đầu: {target_event.get('start_timestamp')})",
         "evidence_image": target_event.get("evidence_image", ""),
         "instruction_to_manager": "Tôi đã soạn xong bản thảo email theo đúng chỉ đạo của Quản đốc. Quản đốc vui lòng kiểm tra nội dung và xác nhận GỬI ĐI đến " + draft["recipient"] + " không?"
     }

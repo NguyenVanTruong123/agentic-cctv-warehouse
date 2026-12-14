@@ -144,7 +144,7 @@ tests/          Kiểm thử tự động: python -m pytest tests/
 - Nhận diện áo phản quang dựa trên **tỉ lệ màu** trên thân người, chưa phải mô hình huấn luyện riêng; áo thường màu vàng/cam có thể bị tính là áo bảo hộ.
 - **Chưa đo precision / recall**; ngưỡng được chỉnh trên chính các video demo.
 - Xác minh ảnh bằng LLM có thể sai, vì vậy người duyệt luôn là bước cuối.
-- Đề xuất đang chờ duyệt lưu trong bộ nhớ, mất khi khởi động lại server (nhật ký vẫn còn).
+- Khởi động lại server vẫn giữ đề xuất đang chờ duyệt, nhưng lịch "quay lại kiểm tra" chưa chạy thì bị bỏ.
 
 ## 📜 Giấy phép
 

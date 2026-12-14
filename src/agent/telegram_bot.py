@@ -25,6 +25,7 @@ import httpx
 from src.services import alert_bus
 
 logger = logging.getLogger("agent.telegram")
+logging.getLogger("httpx").setLevel(logging.WARNING)     # httpx ghi ca URL (co ma bot) o muc INFO
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 API = "https://api.telegram.org/bot{token}/{method}"
@@ -126,6 +127,10 @@ class TelegramBot:
             self._executor = None
 
     # ------------------------------------------------------------------ gọi Telegram
+    def _mask(self, error: Exception) -> str:
+        text = str(error)
+        return text.replace(self.token, "***") if self.token else text
+
     def _http(self, method: str, data: Optional[Dict[str, Any]] = None, files: Optional[Dict[str, Any]] = None,
               timeout: float = 20) -> Dict[str, Any]:
         url = API.format(token=self.token, method=method)
@@ -143,7 +148,7 @@ class TelegramBot:
         try:
             return self.http(method, data, files) if files else self.http(method, data)
         except Exception as e:  # noqa: BLE001 - mất mạng không được làm hỏng hệ thống
-            logger.warning("Loi goi Telegram %s: %s", method, e)
+            logger.warning("Loi goi Telegram %s: %s", method, self._mask(e))
             return {}
 
     # ------------------------------------------------------------------ gửi đề xuất
@@ -219,7 +224,7 @@ class TelegramBot:
                 updates = self.http("getUpdates", {"offset": offset, "timeout": 25,
                                                    "allowed_updates": ["message", "callback_query"]}, None, 35)
             except Exception as e:  # noqa: BLE001
-                logger.warning("Khong nhan duoc tin Telegram: %s", e)
+                logger.warning("Khong nhan duoc tin Telegram: %s", self._mask(e))
                 self._stop.wait(5)
                 continue
             for update in updates or []:
@@ -262,12 +267,14 @@ class TelegramBot:
             self._call("answerCallbackQuery", {"callback_query_id": query["id"], "text": "Nút không hợp lệ."})
             return
         self._call("answerCallbackQuery", {"callback_query_id": query["id"], "text": "Đang thực hiện…"})
+        stale = False
         try:
             text = RESULT_TEXT[action](func(brief_id, actor=ACTOR))
         except Exception as e:  # noqa: BLE001 - ActionError hoặc lỗi gửi email
             text = f"❌ Không thực hiện được: {getattr(e, 'message', None) or e}"
+            stale = getattr(e, "status", None) == 409        # đã xử lý / không còn -> bỏ nút
         message = query.get("message") or {}
-        if message.get("message_id") and not text.startswith("❌"):
+        if message.get("message_id") and (stale or not text.startswith("❌")):
             self._clear_buttons(message["message_id"])
         data = {"chat_id": self.chat_id, "text": text}
         if message.get("message_id"):

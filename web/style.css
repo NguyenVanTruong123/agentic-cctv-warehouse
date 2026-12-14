@@ -215,3 +215,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .voice-success { color: var(--ok) !important; font-weight: bold; }
 .voice-speaking { color: #fbbf24 !important; font-weight: bold; }
 .voice-error { color: var(--alert) !important; }
+
+/* lien ket dang nut: cung mau chu voi nut, khong dung mau xanh mac dinh */
+a.btn { color: inherit; text-decoration: none; }

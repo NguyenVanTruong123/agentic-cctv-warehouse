@@ -31,6 +31,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 PASSWORD = "e2e-" + secrets.token_urlsafe(12)
 os.environ["ENABLE_VIRTUAL_CAMERAS"] = "true"
 os.environ["ADMIN_PASSWORD"] = PASSWORD          # chi trong tien trinh nay, khong ghi ra .env
+os.environ["TELEGRAM_BOT_TOKEN"] = ""            # kiem thu khong duoc ban tin that ra dien thoai
 PORT = 8799
 BASE = f"http://127.0.0.1:{PORT}"
 BACKUP_FILES = ["storage/cctv_warehouse.db", "config/cameras.json", "config/violations.json"]
@@ -55,6 +56,8 @@ class Server:
     def __init__(self):
         import uvicorn
         from src.api.main import app
+        from src.agent.proactive import proactive_agent
+        proactive_agent.store = None             # khong ghi de xuat thu vao file that
         self.server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, log_level="warning"))
         self.thread = threading.Thread(target=self.server.run, daemon=True)
 
@@ -175,17 +178,21 @@ def run(with_agent):
     t2 = time.monotonic()
     rid_a, sid_a = upload(c, vid1)
     ok_src = sse.wait(lambda: any(d.get("recording_id") == rid_a for _, ty, d in sse.types(t2, "CAM-02") if ty == "SOURCE_CHANGED"), 20)
-    ok_start = sse.wait(lambda: any(ty == "EVENT_STARTED" for _, ty, _ in sse.types(t2, "CAM-02")), 40)
+    # CAM-02 con co luat ao bao ho: KB2/KB3 chi theo su kien VAT CAN loi thoat hiem
+    def mine(since):
+        return [(t, ty, d) for t, ty, d in sse.types(since, "CAM-02")
+                if not (ty or "").startswith("EVENT_") or d.get("violation_type") == "EMERGENCY_EXIT_OBSTRUCTION"]
+    ok_start = sse.wait(lambda: any(ty == "EVENT_STARTED" for _, ty, _ in mine(t2)), 40)
     dets_inside = [d for _, ty, d in sse.types(t2, "CAM-02") if ty == "DETECTIONS" and any(b["inside_zone"] for b in d["boxes"])]
-    started = next((d for _, ty, d in sse.types(t2, "CAM-02") if ty == "EVENT_STARTED"), {})
+    started = next((d for _, ty, d in mine(t2) if ty == "EVENT_STARTED"), {})
     check(2, "Upload video sự cố CAM-02 'phát ngay' → đổi video, khung đỏ, EVENT_STARTED (popup)",
           ok_src and ok_start and dets_inside and started.get("popup"),
           f"{rid_a}/{sid_a}; SOURCE_CHANGED={ok_src}; DETECTIONS trong vùng={len(dets_inside)}; "
           f"EVENT_STARTED {started.get('event_id')} giây {started.get('start_second')} popup={started.get('popup')} sound={started.get('sound')}")
-    ok_esc = sse.wait(lambda: any(ty == "EVENT_ESCALATED" for _, ty, _ in sse.types(t2, "CAM-02")), 40)
-    ok_end = sse.wait(lambda: any(ty == "EVENT_ENDED" for _, ty, _ in sse.types(t2, "CAM-02")), 60)
-    seq = [ty for _, ty, d in sse.types(t2, "CAM-02") if ty in ("SOURCE_CHANGED", "EVENT_STARTED", "EVENT_ESCALATED", "EVENT_ENDED")]
-    esc = next((d for _, ty, d in sse.types(t2, "CAM-02") if ty == "EVENT_ESCALATED"), {})
+    ok_esc = sse.wait(lambda: any(ty == "EVENT_ESCALATED" for _, ty, _ in mine(t2)), 40)
+    ok_end = sse.wait(lambda: any(ty == "EVENT_ENDED" for _, ty, _ in mine(t2)), 60)
+    seq = [ty for _, ty, d in mine(t2) if ty in ("SOURCE_CHANGED", "EVENT_STARTED", "EVENT_ESCALATED", "EVENT_ENDED")]
+    esc = next((d for _, ty, d in mine(t2) if ty == "EVENT_ESCALATED"), {})
     ev_db = c.get(f"/api/v1/events?camera_id=CAM-02")
     ev_db = next((e for e in ev_db if e["id"] == started.get("event_id")), {})
     check(3, "Đợi ≥30s → ESCALATED; hết video → về nền → sau 5s ENDED, DB ENDED",
