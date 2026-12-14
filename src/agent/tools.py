@@ -6,10 +6,27 @@ Cac cong cu nay duoc bien dich thanh JSON Schema de LLM tu dong goi thong qua Fu
 
 import contextvars
 import json
+from collections import Counter
+from datetime import datetime
 from typing import Optional, List, Dict, Any
 from langchain_core.tools import tool
 
 from src.database.db_manager import db_manager
+
+
+def _tally(events: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Cộng sẵn số liệu để mô hình không phải tự đếm (tự đếm hay sai)."""
+    def name(e):
+        return e.get("violation_name") or e.get("violation_type")
+
+    cameras = {cam: {"so_su_kien": total,
+                     "theo_loi": dict(Counter(name(e) for e in events if e.get("camera_id") == cam))}
+               for cam, total in Counter(e.get("camera_id") for e in events).most_common()}
+    return {"tong_su_kien": len(events),
+            "chua_xu_ly": sum(e.get("status") == "UNRESOLVED" for e in events),
+            "dang_dien_ra": sum(e.get("lifecycle_status") == "ONGOING" for e in events),
+            "theo_camera": cameras,
+            "theo_loai_loi": dict(Counter(name(e) for e in events).most_common())}
 
 
 @tool
@@ -21,7 +38,8 @@ def query_safety_events(
     lifecycle_status: Optional[str] = None,
     start_time: Optional[str] = None,
     end_time: Optional[str] = None,
-    limit: int = 10
+    limit: int = 10,
+    event_id: Optional[str] = None
 ) -> str:
     """
     Tra cuu danh sach cac su kien vi pham an toan kho bai tu Database SQLite.
@@ -34,8 +52,17 @@ def query_safety_events(
       - lifecycle_status: Trang thai hien truong: 'ONGOING' (vat can dang chiem loi) hoac 'ENDED' (vat can da duoc don ra ngoai).
       - start_time: Gio bat dau theo dinh dang HH:MM:SS (VD: '14:00:00').
       - end_time: Gio ket thuc theo dinh dang HH:MM:SS (VD: '15:00:00').
-      - limit: So luong ban ghi toi da (mac dinh 10).
+      - limit: So luong ban ghi chi tiet toi da (mac dinh 10).
+      - event_id: Ma su kien (VD: 'EVT-20261214-007'). Co ma thi chi tra dung su kien do, bo qua cac bo loc khac.
+    Ket qua co `tong_hop`: so lieu da cong san tren TAT CA su kien khop bo loc (khong bi gioi han boi limit).
     """
+    if event_id:
+        found = db_manager.get_event_by_id(event_id.upper())
+        if not found:
+            return f"Khong co su kien nao ma {event_id}."
+        return json.dumps({"tong_hop": _tally([found]), "events": [found]}, ensure_ascii=False, indent=2)
+
+    everything = 100000                  # lay het de cong so lieu, chi cat bot phan chi tiet tra ve
     # Tu dong chuan hoa alias cho loai vi pham
     target_vt = violation_type
     if target_vt:
@@ -53,7 +80,7 @@ def query_safety_events(
         lifecycle_status=lifecycle_status,
         start_time=start_time,
         end_time=end_time,
-        limit=limit
+        limit=everything
     )
 
     # Neu tim theo CAM-02 ma chua thay su kien do LLM loc PATHWAY_OBSTRUCTION, thu tim lai voi EMERGENCY_EXIT_OBSTRUCTION
@@ -64,7 +91,7 @@ def query_safety_events(
             violation_type="EMERGENCY_EXIT_OBSTRUCTION",
             start_time=start_time,
             end_time=end_time,
-            limit=limit
+            limit=everything
         )
 
     # Kiem tra xem camera nay co su kien qua khu nao chua xu ly khong de bao cho LLM biet nhac nho o cuoi cau
@@ -92,7 +119,7 @@ def query_safety_events(
             msg += f" (Luu y he thong: tren camera nay co su kien qua khu van CHUA XU LY: {reminders_str}. Hay nhac nho quan doc 1 chut o cuoi cau de hoi y kien xem co muon xu ly khong, khong gui anh)."
         return msg
 
-    result_payload = {"events": events}
+    result_payload = {"tong_hop": _tally(events), "events": events[:max(1, min(limit, 50))]}
     if past_unresolved:
         result_payload["note_past_unresolved"] = past_unresolved
     return json.dumps(result_payload, ensure_ascii=False, indent=2)
@@ -146,11 +173,14 @@ def get_violation_policy(violation_type: Optional[str] = None) -> str:
 @tool
 def get_safety_stats() -> str:
     """
-    Lay so lieu thong ke tong quan ve tinh hinh an toan toan xuong:
-    Tong so vu vi pham, so vu chua xu ly, va tong so camera dang hoat dong.
+    Thong ke tong quan, so lieu da cong san, tach rieng `hom_nay` va `toan_bo_lich_su`
+    (moi phan: tong su kien, chua xu ly, dang dien ra, theo camera, theo loai loi) va so camera.
     """
-    stats = db_manager.get_summary_stats()
-    return json.dumps(stats, ensure_ascii=False, indent=2)
+    events = db_manager.query_events(limit=100000)
+    today = datetime.now().strftime("%Y-%m-%d")
+    return json.dumps({"hom_nay": _tally([e for e in events if e.get("date") == today]),
+                       "toan_bo_lich_su": _tally(events),
+                       "so_camera": db_manager.get_summary_stats()["total_cameras"]}, ensure_ascii=False, indent=2)
 
 
 # Chi True khi nguoi goi da dang nhap quan doc (API chat dat theo phien). Cac tool lam thay doi du lieu /

@@ -442,8 +442,8 @@ def handle_chat(req: ChatRequest, request: Request):
                 if hasattr(msg, "name") and msg.name == "query_safety_events":
                     try:
                         content_data = json.loads(msg.content)
-                        if isinstance(content_data, list):
-                            for item in content_data:
+                        if isinstance(content_data, dict):
+                            for item in content_data.get("events", []):
                                 if isinstance(item, dict) and "event_id" in item:
                                     tool_event_ids.append(item["event_id"])
                     except Exception:
@@ -454,9 +454,7 @@ def handle_chat(req: ChatRequest, request: Request):
             if tool_event_ids:
                 # Chỉ giữ lại mã từ Tool mà thực sự được đề cập trong câu trả lời
                 target_event_ids = [eid for eid in tool_event_ids if eid in reply_text]
-                if not target_event_ids:
-                    target_event_ids = tool_event_ids
-            else:
+            if not target_event_ids:
                 # 3. KHÓA 3 (Regex Text): Tìm mã EVT xuất hiện trong văn bản trả lời
                 reply_evts = re.findall(r"EVT-\d{8}-\d{3}", reply_text)
                 if reply_evts:
