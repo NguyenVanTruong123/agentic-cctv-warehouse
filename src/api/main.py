@@ -7,12 +7,13 @@ FastAPI Backend Gateway - May chu tich hop toan dien cho He thong Giam sat Kho T
   4. Mount toan bo giao dien Frontend tai thu muc / de nguoi dung truy cap truc tiep tren trinh duyet.
 """
 
+import html
 import os
 import sys
 from pathlib import Path
 from typing import Optional, List, Dict, Any
 from pydantic import BaseModel
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Response, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -23,6 +24,11 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from src.database.db_manager import db_manager
 from src.agent.graph import chat_with_agent
+from src.agent.tools import IS_ADMIN
+from src.agent.proactive import proactive_agent
+from src.agent.journal import journal
+from src.agent.report import build_shift_report
+from src.api.admin import require_admin
 from src.api.stream import camera_video_url, resolve_event_video
 
 # Khoi tao ung dung FastAPI
@@ -36,7 +42,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,   # web cung nguon; khong cho trang khac gui kem cookie dang nhap
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -166,7 +172,7 @@ class UpdateEventStatusRequest(BaseModel):
 
 
 @app.post("/api/v1/events/{event_id}/status")
-def update_event_status_api(event_id: str, req: UpdateEventStatusRequest):
+def update_event_status_api(event_id: str, req: UpdateEventStatusRequest, _: str = Depends(require_admin)):
     """Cap nhat trang thai xu ly cua mot su kien vi pham."""
     raw_status = req.status.strip()
     status_lower = raw_status.lower()
@@ -217,7 +223,7 @@ class DispatchSendRequest(BaseModel):
 
 
 @app.post("/api/v1/dispatch/draft")
-def draft_dispatch_email_api(req: DispatchDraftRequest):
+def draft_dispatch_email_api(req: DispatchDraftRequest, _: str = Depends(require_admin)):
     """Tao ban thao email yeu cau giai toa hien truong de quan doc kiem tra truoc khi gui."""
     ev = db_manager.get_event_by_id(req.event_id)
     if not ev:
@@ -245,7 +251,7 @@ def draft_dispatch_email_api(req: DispatchDraftRequest):
 
 
 @app.post("/api/v1/dispatch/send")
-def send_dispatch_email_api(req: DispatchSendRequest):
+def send_dispatch_email_api(req: DispatchSendRequest, _: str = Depends(require_admin)):
     """Xac nhan va thuc su ban email dieu phoi khan cap qua Gmail SMTP."""
     ev = db_manager.get_event_by_id(req.event_id)
     if not ev:
@@ -278,6 +284,107 @@ def send_dispatch_email_api(req: DispatchSendRequest):
     }
 
 
+# ==============================================================================
+# AGENT TRUC CA (tu dieu tra khi co vi pham; nguoi duyet moi gui)
+# ==============================================================================
+class ApproveBriefRequest(BaseModel):
+    email_body: Optional[str] = None
+
+
+@app.get("/api/v1/agent/briefs")
+def list_agent_briefs():
+    return proactive_agent.list()
+
+
+@app.post("/api/v1/agent/briefs/{brief_id}/approve")
+def approve_agent_brief(brief_id: str, req: ApproveBriefRequest, _: str = Depends(require_admin)):
+    """Quan doc duyet -> gui email Agent da soan (co the da sua) va chuyen su kien sang dang xu ly."""
+    brief = proactive_agent.claim(brief_id, "SENT")
+    if brief is None:
+        raise HTTPException(status_code=409, detail="Đề xuất không còn chờ duyệt")
+    ev = db_manager.get_event_by_id(brief["event_id"])
+    if not ev:
+        proactive_agent.release(brief_id)
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy sự kiện {brief['event_id']}")
+    draft = email_service.compose_dispatch_email(event=ev, custom_subject=brief["email_subject"],
+                                                 custom_message=req.email_body or brief["email_body"])
+    res = email_service.send_email(recipient=draft["recipient"], subject=draft["subject"],
+                                   body_html=draft["body_html"], body_text=draft["body_text"],
+                                   evidence_path=draft["evidence_path"])
+    if not res.get("success"):
+        proactive_agent.release(brief_id)
+        raise HTTPException(status_code=502, detail=f"Lỗi gửi email: {res.get('error')}")
+    db_manager.update_event_status(ev["event_id"], "IN_PROGRESS")
+    journal.add("Duyệt và gửi email", f"Gửi tới {res['recipient']}", ev["camera_id"], ev["event_id"], "Quản đốc")
+    return {"ok": True, "recipient": res["recipient"]}
+
+
+@app.post("/api/v1/agent/briefs/{brief_id}/dismiss")
+def dismiss_agent_brief(brief_id: str, _: str = Depends(require_admin)):
+    brief = proactive_agent.claim(brief_id, "DISMISSED")
+    if brief is None:
+        raise HTTPException(status_code=409, detail="Đề xuất không còn chờ duyệt")
+    journal.add("Bỏ qua đề xuất", "", brief["camera_id"], brief["event_id"], "Quản đốc")
+    return {"ok": True}
+
+
+@app.post("/api/v1/agent/briefs/{brief_id}/close")
+def close_agent_brief(brief_id: str, _: str = Depends(require_admin)):
+    brief = proactive_agent.claim_followup(brief_id, "CLOSE")
+    if brief is None:
+        raise HTTPException(status_code=409, detail="Không có đề xuất đóng sự kiện")
+    db_manager.update_event_status(brief["event_id"], "RESOLVED")
+    journal.add("Đóng sự kiện", "Theo đề xuất của Agent", brief["camera_id"], brief["event_id"], "Quản đốc")
+    return {"ok": True}
+
+
+@app.post("/api/v1/agent/briefs/{brief_id}/escalate")
+def escalate_agent_brief(brief_id: str, _: str = Depends(require_admin)):
+    brief = proactive_agent.claim_followup(brief_id, "ESCALATE")
+    if brief is None:
+        raise HTTPException(status_code=409, detail="Không có đề xuất leo thang")
+    follow = brief["followup"]
+    recipient = os.getenv("MANAGER_EMAIL") or email_service.default_recipient
+    res = _send_text_email(recipient, follow["email_subject"], follow["email_body"])
+    if not res.get("success"):
+        proactive_agent.release_followup(brief_id)
+        raise HTTPException(status_code=502, detail=f"Lỗi gửi email: {res.get('error')}")
+    journal.add("Leo thang", f"Gửi tới {recipient}", brief["camera_id"], brief["event_id"], "Quản đốc")
+    return {"ok": True, "recipient": recipient}
+
+
+def _send_text_email(recipient: str, subject: str, body: str) -> Dict[str, Any]:
+    safe = html.escape(body).replace("\n", "<br>")
+    return email_service.send_email(recipient=recipient, subject=subject, body_html=safe, body_text=body)
+
+
+class ShiftReportRequest(BaseModel):
+    subject: str
+    body: str
+
+
+@app.post("/api/v1/agent/shift-report")
+def make_shift_report(date: Optional[str] = None):
+    report = build_shift_report(date)
+    journal.add("Lập báo cáo giao ca", f"Ngày {report['date']}: {report['stats']['tong_vi_pham']} vi phạm")
+    return report
+
+
+@app.post("/api/v1/agent/shift-report/send")
+def send_shift_report(req: ShiftReportRequest, _: str = Depends(require_admin)):
+    recipient = os.getenv("MANAGER_EMAIL") or email_service.default_recipient
+    res = _send_text_email(recipient, req.subject, req.body)
+    if not res.get("success"):
+        raise HTTPException(status_code=502, detail=f"Lỗi gửi email: {res.get('error')}")
+    journal.add("Gửi báo cáo giao ca", f"Gửi tới {recipient}", actor="Quản đốc")
+    return {"ok": True, "recipient": recipient}
+
+
+@app.get("/api/v1/agent/journal")
+def agent_journal(limit: int = 200):
+    return {"stats": journal.stats(), "actions": journal.list(limit)}
+
+
 # Luu tru bo nho hoi thoai theo phien (Session Memory by thread_id)
 CHAT_SESSIONS: Dict[str, list] = {}
 
@@ -301,7 +408,7 @@ def trim_chat_history(messages: list, max_messages: int = 16) -> list:
 
 
 @app.post("/api/v1/chat", response_model=ChatResponse)
-def handle_chat(req: ChatRequest):
+def handle_chat(req: ChatRequest, request: Request):
     """
     Endpoint tiep nhan hoi thoai tu nguoi dung, kich hoat LangGraph ReAct Agent:
       - Duy tri bo nho hoi thoai State theo thread_id (Multi-turn conversation)
@@ -315,6 +422,13 @@ def handle_chat(req: ChatRequest):
     # 1. Lay lich su hoi thoai cua phien hien tai (cat tia an toan tu HumanMessage)
     session_id = req.thread_id or "default_session"
     history = trim_chat_history(CHAT_SESSIONS.get(session_id, []), max_messages=16)
+
+    try:
+        require_admin(request)
+        is_admin = True
+    except HTTPException:
+        is_admin = False
+    IS_ADMIN.set(is_admin)     # moi request chay trong context rieng
 
     try:
         reply_text, updated_messages = chat_with_agent(
@@ -440,16 +554,14 @@ def handle_chat(req: ChatRequest):
                 target_cam_id = ev_src.split()[0]
         else:
             # Neu matched_events rong, tim camera duoc nhac toi trong user_msg hoac reply_text
-            cam_match = re.search(r"CAM-(?:0)?([1-3])|cam\s*(?:0)?([1-3])|camera\s*(?:0)?([1-3])", user_msg, re.IGNORECASE)
-            if not cam_match:
-                cam_match = re.search(r"CAM-(?:0)?([1-3])", reply_text, re.IGNORECASE)
-            if cam_match:
-                num = next((g for g in cam_match.groups() if g is not None), "")
-                if not num:
-                    sub_m = re.search(r"[1-3]", cam_match.group(0))
-                    num = sub_m.group(0) if sub_m else ""
-                if num:
-                    target_cam_id = f"CAM-{int(num):02d}"
+            known = {c["camera_id"] for c in db_manager.get_cameras()}
+            for text in (user_msg, reply_text):
+                found = [f"CAM-{int(n):02d}" for n in
+                         re.findall(r"(?:CAM-|cam(?:era)?\s*)0*(\d{1,3})", text, re.IGNORECASE)]
+                found = [c for c in found if c in known]
+                if found:
+                    target_cam_id = found[0]
+                    break
 
         # Neu da xac dinh duoc target_cam_id ma chua co video_url thi lay video nen dang dung cua cam do
         if not ev_video_target and target_cam_id:
@@ -558,12 +670,15 @@ app.include_router(admin_router)
 @app.on_event("startup")
 def start_virtual_cameras():
     if virtual_cameras_enabled():
+        if os.getenv("AGENT_PROACTIVE", "true").lower() != "false":
+            proactive_agent.start()      # dang ky truoc khi camera phat canh bao dau tien
         camera_manager.start_all()
 
 
 @app.on_event("shutdown")
 def stop_virtual_cameras():
     camera_manager.stop_all()
+    proactive_agent.stop()
     alert_bus.get_bus().shutdown()
 
 

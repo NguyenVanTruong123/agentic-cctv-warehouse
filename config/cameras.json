@@ -103,6 +103,35 @@
               "violation_type": "EMERGENCY_EXIT_OBSTRUCTION"
             }
           ]
+        },
+        {
+          "zone_id": "ZONE_PPE_CAM02",
+          "name": "Khu vực bắt buộc mặc áo bảo hộ",
+          "severity": "HIGH",
+          "polygon": [
+            [
+              470,
+              340
+            ],
+            [
+              1279,
+              340
+            ],
+            [
+              1279,
+              720
+            ],
+            [
+              470,
+              720
+            ]
+          ],
+          "rules": [
+            {
+              "detector": "ppe",
+              "violation_type": "UNIFORM_PPE_VIOLATION"
+            }
+          ]
         }
       ]
     },
@@ -150,6 +179,54 @@
             {
               "detector": "person",
               "violation_type": "DANGER_ZONE_INTRUSION"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "camera_id": "CAM-04",
+      "name": "Khu Vực Kệ Hàng - Kiểm Tra Áo Bảo Hộ",
+      "location": "Nhà Kho Thông Minh - Dãy Kệ Số 4",
+      "video_path": "data/videos/10817415-hd_1280_720_30fps.mp4",
+      "virtual_start_time": "08:00:00",
+      "fps_sample_rate": 1,
+      "detector": "person",
+      "violation_type": "UNIFORM_PPE_VIOLATION",
+      "gap_seconds": 5,
+      "escalate_after_seconds": null,
+      "source": null,
+      "frame_size": [
+        1280,
+        720
+      ],
+      "danger_zones": [
+        {
+          "zone_id": "ZONE_PPE_CAM04",
+          "name": "Khu vực bắt buộc mặc áo bảo hộ",
+          "severity": "HIGH",
+          "polygon": [
+            [
+              0,
+              0
+            ],
+            [
+              1279,
+              0
+            ],
+            [
+              1279,
+              719
+            ],
+            [
+              0,
+              719
+            ]
+          ],
+          "rules": [
+            {
+              "detector": "ppe",
+              "violation_type": "UNIFORM_PPE_VIOLATION"
             }
           ]
         }

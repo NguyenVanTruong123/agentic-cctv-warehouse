@@ -26,7 +26,7 @@ const DETECTION_TTL_MS = 2000;     // không có DETECTIONS mới trong 2s -> x�
 const DOWN_STATES = ['NO_SIGNAL', 'STOPPED', 'ERROR'];
 const MODE_LABEL = { idle: 'VIDEO NỀN', incident: 'VIDEO SỰ CỐ' };
 const ALERT_TYPES = ['SOURCE_CHANGED', 'DETECTIONS', 'EVENT_STARTED', 'EVENT_UPDATED', 'EVENT_ESCALATED',
-  'EVENT_ENDED', 'CAMERA_OFFLINE', 'CAMERA_ONLINE'];
+  'EVENT_ENDED', 'CAMERA_OFFLINE', 'CAMERA_ONLINE', 'AGENT_WORKING', 'AGENT_BRIEF'];
 
 /* ---------------------------------------------------------- khởi động */
 async function initLive() {
@@ -105,6 +105,8 @@ function setLiveChip(ok) {
 function handleAlert(a) {
   const cam = a.camera_id;
   switch (a.type) {
+    case 'AGENT_WORKING': showAgentWorking(a); break;
+    case 'AGENT_BRIEF': showAgentBrief(a.brief); break;
     case 'SOURCE_CHANGED': {
       const s = LIVE.status[cam] || (LIVE.status[cam] = { camera_id: cam, speed: 1 });
       Object.assign(s, {
@@ -251,6 +253,35 @@ function enterPlayback(camId, url, seconds, label) {
   }
   renderStage();
   toast(`⏪ Xem lại ${camId} từ giây ${Math.floor(LIVE.playback.seek)}`, 'success');
+  loadPlaybackBoxes(LIVE.playback);
+}
+
+/* Video xem lại là video gốc (không có khung) -> xin server phân tích rồi vẽ theo currentTime */
+async function loadPlaybackBoxes(p) {
+  try {
+    const path = decodeURIComponent(new URL(p.url, location.href).pathname);
+    const res = await fetch(`/api/v1/cameras/${encodeURIComponent(p.camId)}/boxes?url=${encodeURIComponent(path)}`);
+    if (!res.ok || LIVE.playback !== p) return;
+    p.boxes = await res.json();
+    const tick = () => {
+      if (LIVE.playback !== p) return;
+      drawOverlay();
+      requestAnimationFrame(tick);
+    };
+    tick();
+  } catch (e) {
+    console.warn('Không lấy được khung khi xem lại:', e);
+  }
+}
+
+function playbackDetections() {
+  const data = LIVE.playback.boxes;
+  if (!data || el.video.dataset.view !== 'playback') return null;
+  const t = el.video.currentTime;
+  let best = null;
+  data.frames.forEach((f) => { if (!best || Math.abs(f.t - t) < Math.abs(best.t - t)) best = f; });
+  if (!best || Math.abs(best.t - t) > data.step) return null;
+  return { frame_width: data.frame_width, frame_height: data.frame_height, boxes: best.boxes };
 }
 
 function showPlayback() {
@@ -341,11 +372,15 @@ function drawOverlay() {
     ctx.setLineDash([]);
   });
 
-  // Khung đối tượng (chỉ khi LIVE và tin DETECTIONS còn mới)
-  if (LIVE.playback) return;
-  const d = LIVE.detections[camId];
-  if (!d || performance.now() - d.at > DETECTION_TTL_MS) return;
-  const m = d.msg;
+  // Khung đối tượng: LIVE lấy tin DETECTIONS còn mới; xem lại lấy khung theo giây của video
+  let m;
+  if (LIVE.playback) {
+    m = playbackDetections();
+  } else {
+    const d = LIVE.detections[camId];
+    if (d && performance.now() - d.at <= DETECTION_TTL_MS) m = d.msg;
+  }
+  if (!m) return;
   const sx = r.w / (m.frame_width || fw), sy = r.h / (m.frame_height || fh);
   ctx.font = '600 12px "Segoe UI", Arial, sans-serif';
   m.boxes.forEach((b) => {

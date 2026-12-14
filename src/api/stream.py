@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import threading
 from datetime import date as date_cls, datetime
 from typing import Any, Dict, Optional
 
@@ -154,6 +155,50 @@ def camera_timeline(camera_id: str, date: Optional[str] = Query(None, descriptio
         logger.exception("Khong lay duoc hang cho cua %s", camera_id)
 
     return {"camera_id": camera_id, "date": day, "segments": segments, "events": events, "upcoming": upcoming}
+
+
+# ================================================================ khung khi xem lai
+BOX_STEP = 0.5                       # giay giua 2 lan phan tich
+_BOX_CACHE: Dict[str, Any] = {}      # (video + cau hinh vung) -> ket qua
+_BOX_LOCK = threading.Lock()         # moi luc chi phan tich 1 video
+
+
+def _analyze_video(cfg: Dict[str, Any], file_path: str) -> Dict[str, Any]:
+    """Chay detector cua camera tren ca video -> khung theo tung moc thoi gian."""
+    import cv2
+    from src.cv_engine.detectors import CameraAnalyzer
+
+    analyzer = CameraAnalyzer(cfg)
+    cap = cv2.VideoCapture(file_path)
+    fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
+    stride = max(1, round(fps * BOX_STEP))
+    frames, size, index = [], None, 0
+    while cap.grab():                # doc tuan tu, khong seek (nhanh va dung frame)
+        if index % stride == 0:
+            ok, frame = cap.retrieve()
+            if not ok:
+                break
+            res = analyzer.analyze(frame)
+            size = (res.frame_width, res.frame_height)
+            frames.append({"t": round(index / fps, 2), "boxes": res.boxes})
+        index += 1
+    cap.release()
+    return {"step": BOX_STEP, "frame_width": size[0] if size else None,
+            "frame_height": size[1] if size else None, "frames": frames}
+
+
+@router.get("/cameras/{camera_id}/boxes")
+def playback_boxes(camera_id: str, url: str, db=Depends(get_db), manager=Depends(get_manager)) -> Dict[str, Any]:
+    """Khung doi tuong cua 1 video da dang ky, de web ve lai khi xem lai (video goc khong co khung)."""
+    rec = next((r for r in db.get_recordings(camera_id=camera_id) if _url(r["file_path"]) == url), None)
+    cfg = manager.camera_config(camera_id) if hasattr(manager, "camera_config") else None
+    if rec is None or cfg is None:
+        raise HTTPException(status_code=404, detail="Khong co video / cau hinh de phan tich")
+    key = json.dumps([rec["file_path"], cfg.get("danger_zones"), cfg.get("frame_size")], sort_keys=True)
+    with _BOX_LOCK:
+        if key not in _BOX_CACHE:
+            _BOX_CACHE[key] = _analyze_video(cfg, rec["file_path"])
+    return _BOX_CACHE[key]
 
 
 # ================================================================ xem lai su kien

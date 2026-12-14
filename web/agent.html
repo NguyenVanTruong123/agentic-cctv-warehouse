@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Nhật ký Agent · Agentic CCTV</title>
+  <link rel="stylesheet" href="style.css?v=20261121_live">
+  <style>
+    body { display: block; height: auto; overflow: auto; }
+    .wrap { max-width: 1000px; margin: 0 auto; padding: 16px; }
+    .cards { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+    .card { border: 1px solid var(--muted); border-radius: 4px; padding: 10px 16px; min-width: 130px; }
+    .card b { display: block; font-size: 22px; }
+    .table-box { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #333; vertical-align: top; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>📖 Nhật ký Agent</h1>
+    <p><a href="/" style="color:inherit">← Về trang giám sát</a> · Tự cập nhật mỗi 5 giây.</p>
+    <div class="cards" id="cards"></div>
+    <div class="table-box">
+      <table>
+        <thead><tr><th>Thời gian</th><th>Ai</th><th>Việc</th><th>Camera</th><th>Sự kiện</th><th>Chi tiết</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </div>
+  <script src="js/agent_journal.js?v=20261214"></script>
+</body>
+</html>

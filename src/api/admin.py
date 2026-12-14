@@ -434,8 +434,8 @@ def _clean_camera_fields(data: Dict[str, Any]) -> Dict[str, Any]:
                 raise HTTPException(status_code=400, detail="Tên camera không được để trống")
             out[key] = v[:200]
         elif key == "detector":
-            if v not in ("obstacle", "person"):
-                raise HTTPException(status_code=400, detail="detector phải là 'obstacle' hoặc 'person'")
+            if v not in ("obstacle", "person", "ppe"):
+                raise HTTPException(status_code=400, detail="detector phải là 'obstacle', 'person' hoặc 'ppe'")
             out[key] = v
         elif key == "obstacle_model":
             if v not in ("pallet", "coco"):
@@ -496,7 +496,7 @@ def admin_cameras(_: str = Depends(require_admin), ctx: AdminContext = Depends(g
 def admin_options(_: str = Depends(require_admin)) -> Dict[str, Any]:
     """Danh sach lua chon cho form camera."""
     return {"violation_types": _violation_types(), "severities": list(SEVERITIES),
-            "detectors": ["obstacle", "person"], "obstacle_models": ["pallet", "coco"]}
+            "detectors": ["obstacle", "person", "ppe"], "obstacle_models": ["pallet", "coco"]}
 
 
 def _apply_camera_change(ctx: AdminContext, camera_id: str, new_cfg: Dict[str, Any]) -> None:
@@ -931,7 +931,7 @@ def _clean_zones(raw: Any, frame_size: List[int]) -> List[Dict[str, Any]]:
         rules = []
         for r in z.get("rules") or []:
             det = r.get("detector")
-            if det not in ("obstacle", "person"):
+            if det not in ("obstacle", "person", "ppe"):
                 raise HTTPException(status_code=400, detail=f"Vùng {zid}: detector phải là obstacle hoặc person")
             vt = r.get("violation_type")
             if vt not in types:

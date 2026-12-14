@@ -203,18 +203,56 @@ class ObstacleDetector(BaseDetector):
         return out
 
 
+class PPEDetector(PersonIntrusionDetector):
+    """
+    Nguoi KHONG mac ao phan quang (ban don gian): phat hien nguoi, roi xet mau phan quang
+    (cam / vang / xanh la chanh: bao hoa cao va sang) tren than ao. Khong can train.
+    Han che: ao thuong mau neon se bi coi la ao bao ho; ao phan quang trong toi co the bi bo sot.
+    """
+
+    kind = "ppe"
+    MIN_HEIGHT = 100        # nguoi qua nho (o xa) khong du pixel de xet mau ao
+    VEST_RATIO = 0.08       # >= 8% than ao co mau phan quang -> coi la co mac ao
+
+    @staticmethod
+    def vest_ratio(frame: np.ndarray, bbox: Tuple[int, int, int, int]) -> float:
+        x1, y1, x2, y2 = bbox
+        w, h = x2 - x1, y2 - y1
+        torso = frame[max(0, y1 + int(0.18 * h)): max(0, y1 + int(0.55 * h)),
+                      max(0, x1 + int(0.2 * w)): max(0, x2 - int(0.2 * w))]
+        if torso.size == 0:
+            return 0.0
+        hsv = cv2.cvtColor(torso, cv2.COLOR_BGR2HSV)
+        # cam: phai sang (tranh nham carton / ao nau); vang chanh: chap nhan ca khi vao cho toi
+        mask = (cv2.inRange(hsv, (5, 130, 140), (21, 255, 255))
+              | cv2.inRange(hsv, (22, 130, 80), (45, 255, 255)))
+        return float(np.count_nonzero(mask)) / mask.size
+
+    def candidates(self, frame: np.ndarray) -> List[Detection]:
+        out = []
+        for d in super().candidates(frame):
+            if d.bbox[3] - d.bbox[1] < self.MIN_HEIGHT:
+                continue
+            if self.vest_ratio(frame, d.bbox) >= self.VEST_RATIO:
+                continue
+            out.append(Detection(d.bbox, d.conf, "khong ao bao ho", d.point))
+        return out
+
+
 def detector_key(detector: str, model: Optional[str] = None) -> str:
     """Khoa nhan dien 1 detector: 'person', 'obstacle:pallet', 'obstacle:coco'."""
-    if detector == "person":
-        return "person"
+    if detector in ("person", "ppe"):
+        return detector
     if detector == "obstacle":
         return f"obstacle:{model or 'pallet'}"
-    raise ValueError(f"detector khong hop le: {detector!r} (chon: person, obstacle)")
+    raise ValueError(f"detector khong hop le: {detector!r} (chon: person, obstacle, ppe)")
 
 
 def build_detector(key: str) -> BaseDetector:
     if key == "person":
         return PersonIntrusionDetector()
+    if key == "ppe":
+        return PPEDetector()
     kind, _, model_name = key.partition(":")
     if kind == "obstacle":
         return ObstacleDetector(model_name or "pallet")

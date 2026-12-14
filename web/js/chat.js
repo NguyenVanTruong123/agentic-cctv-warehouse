@@ -140,9 +140,10 @@ function buildResultCard(e, code) {
 
   // 1. Hàng hiển thị Hiện trường (Lifecycle: ONGOING vs ENDED)
   const isEnded = (e.lifecycle_status === 'ENDED' || e.lifecycle_status === 'ĐÃ KẾT THÚC');
+  const isBlock = /OBSTRUCTION/.test(e.source || '');   // chỉ lỗi vật cản mới nói "dọn"
   dl.appendChild(makeEl('dt', '', 'Hiện trường'));
   const lifeDd = makeEl('dd');
-  const lifeBadge = makeEl('span', `badge ${isEnded ? 'badge-success' : 'badge-danger'}`, isEnded ? '🟢 ĐÃ KẾT THÚC (Đã dọn vật cản)' : '🔴 ĐANG DIỄN RA (Chưa dọn)');
+  const lifeBadge = makeEl('span', `badge ${isEnded ? 'badge-success' : 'badge-danger'}`, isEnded ? `🟢 ĐÃ KẾT THÚC${isBlock ? ' (Đã dọn vật cản)' : ''}` : `🔴 ĐANG DIỄN RA${isBlock ? ' (Chưa dọn)' : ''}`);
   lifeDd.appendChild(lifeBadge);
   dl.appendChild(lifeDd);
 
@@ -199,7 +200,7 @@ function buildResultCard(e, code) {
     const nowResolved = (e.status === 'Đã xử lý' || e.status === 'RESOLVED');
     const targetStatus = nowResolved ? 'UNRESOLVED' : 'RESOLVED';
     try {
-      const res = await fetch(`/api/v1/events/${e.id}/status`, {
+      const res = await authFetch(`/api/v1/events/${e.id}/status`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: targetStatus })
@@ -229,7 +230,7 @@ function buildResultCard(e, code) {
     bDispatch.disabled = true;
     try {
       toast('Đang soạn thảo email yêu cầu giải tỏa...', 'info');
-      const res = await fetch('/api/v1/dispatch/draft', {
+      const res = await authFetch('/api/v1/dispatch/draft', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ event_id: e.id })
@@ -308,7 +309,7 @@ function renderDispatchPreviewCard(draft) {
     bCancel.disabled = true;
     bSend.textContent = '⏳ ĐANG KẾT NỐI GMAIL SMTP...';
     try {
-      const res = await fetch('/api/v1/dispatch/send', {
+      const res = await authFetch('/api/v1/dispatch/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ event_id: draft.event_id, recipient: draft.recipient })

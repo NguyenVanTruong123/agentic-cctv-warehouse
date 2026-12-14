@@ -95,7 +95,7 @@ async function editCamera(c) {
     name: textInput(c.name), location: textInput(c.location),
     fw: numInput((c.frame_size || [])[0], 1), fh: numInput((c.frame_size || [])[1], 1),
     source: textInput(c.source ?? '', 'để trống = video; 0 = webcam; rtsp://...'),
-    detector: selectInput([['obstacle', 'Vật cản'], ['person', 'Người vào vùng cấm']], c.detector),
+    detector: selectInput([['obstacle', 'Vật cản'], ['person', 'Người vào vùng cấm'], ['ppe', 'Không mặc áo bảo hộ']], c.detector),
     obstacle_model: selectInput([['pallet', 'Model pallet (tự train)'], ['coco', 'COCO (ghế, vali…)']], c.obstacle_model || 'pallet'),
     violation_type: selectInput(C.options.violation_types.map((v) => [v, v]), c.violation_type),
     severity: selectInput([['', 'Theo loại vi phạm'], ...C.options.severities.map((s) => [s, s])], c.severity || ''),

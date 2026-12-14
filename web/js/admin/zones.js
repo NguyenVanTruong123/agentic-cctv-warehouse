@@ -257,7 +257,7 @@ function renderZoneList() {
 
 function ruleRow(z, r, ri) {
   const row = mk('div', 'rule-row');
-  const det = selectInput([['obstacle', 'Vật cản'], ['person', 'Người']], r.detector);
+  const det = selectInput([['obstacle', 'Vật cản'], ['person', 'Người'], ['ppe', 'Thiếu áo bảo hộ']], r.detector);
   const model = selectInput([['pallet', 'pallet'], ['coco', 'COCO']], r.model || 'pallet');
   model.disabled = r.detector !== 'obstacle';
   const vt = selectInput(Z.opts.violation_types.map((v) => [v, v]), r.violation_type);

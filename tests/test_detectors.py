@@ -136,7 +136,7 @@ def test_config_that_doc_duoc_va_dung_luat():
     cams = {c["camera_id"]: c for c in D.load_cameras_config()}
     keys = {cid: [r.key for z in D.parse_zones(c) for r in z.rules] for cid, c in cams.items()}
     assert keys["CAM-01"] == ["ZONE_FORKLIFT_OBSTACLE:PATHWAY_OBSTRUCTION", "ZONE_FORKLIFT_OBSTACLE:DANGER_ZONE_INTRUSION"]
-    assert keys["CAM-02"] == ["ZONE_EMERGENCY_EXIT:EMERGENCY_EXIT_OBSTRUCTION"]
+    assert keys["CAM-02"] == ["ZONE_EMERGENCY_EXIT:EMERGENCY_EXIT_OBSTRUCTION", "ZONE_PPE_CAM02:UNIFORM_PPE_VIOLATION"]
     assert keys["CAM-03"] == ["ZONE_FORKLIFT_LANE:DANGER_ZONE_INTRUSION"]
     for c in cams.values():
         assert c["video_path"] and c["gap_seconds"] == 5 and "source" in c   # giu truong cu + them truong moi
