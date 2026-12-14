@@ -27,6 +27,12 @@ storage/evidence/*.jpg
 storage/evidence/*.png
 storage/cctv_videos/*.mp4
 storage/temp/
+# Log camera ao (storage/logs/camera.log) + ket qua YOLO tinh san cho che do replay
+storage/logs/
+storage/timelines/
+# File phu cua SQLite che do WAL (sinh ra khi server chay)
+storage/*.db-wal
+storage/*.db-shm
 
 # Environment
 .env

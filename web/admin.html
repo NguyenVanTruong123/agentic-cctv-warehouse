@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quản Trị Camera Ảo · Agentic CCTV</title>
+  <link rel="stylesheet" href="style.css?v=20261121_live">
+  <link rel="stylesheet" href="admin.css?v=20261121_t12">
+</head>
+
+<body class="admin">
+  <header class="topbar">
+    <h1>Quản Trị Camera Ảo</h1>
+    <div class="topbar-right">
+      <a class="chip" href="/">← Màn hình giám sát</a>
+      <span class="mono" id="clock">--:--:--</span>
+      <button class="btn btn-sm" id="btnLogout" type="button" hidden>Đăng xuất</button>
+    </div>
+  </header>
+
+  <!-- ===== ĐĂNG NHẬP ===== -->
+  <main class="admin-login" id="loginView" hidden>
+    <form class="panel login-card" id="loginForm" novalidate>
+      <h2>Đăng nhập quản trị</h2>
+      <p class="hint">Mật khẩu là giá trị <code>ADMIN_PASSWORD</code> trong file <code>.env</code> của máy chủ.</p>
+      <label>Mật khẩu
+        <input type="password" id="loginPassword" autocomplete="current-password" required>
+      </label>
+      <small class="err" id="loginErr"></small>
+      <button class="btn btn-primary btn-wide" type="submit" id="btnLogin">Đăng nhập</button>
+    </form>
+  </main>
+
+  <!-- ===== ỨNG DỤNG ===== -->
+  <nav class="admin-tabs" id="tabBar" role="tablist" hidden>
+    <button type="button" role="tab" data-tab="upload" class="active">Tải lên &amp; Lịch phát</button>
+    <button type="button" role="tab" data-tab="library">Thư viện video</button>
+    <button type="button" role="tab" data-tab="cameras">Camera</button>
+    <button type="button" role="tab" data-tab="zones">Vẽ vùng</button>
+    <button type="button" role="tab" data-tab="violations">Mức độ vi phạm</button>
+    <button type="button" role="tab" data-tab="timeline">Dòng thời gian</button>
+  </nav>
+
+  <!-- 8.5 + 11.1 Vẽ vùng nguy hiểm + luật từng vùng -->
+  <main class="admin-page" id="zonesView" hidden>
+    <section class="panel">
+      <div class="panel-head">
+        <h2 class="panel-title">VẼ VÙNG NGUY HIỂM</h2>
+        <div class="filters">
+          <select id="zCam" aria-label="Camera"></select>
+          <label class="inline-label">Ảnh tại giây <input type="number" id="zSec" value="1" min="0" step="1"></label>
+          <button class="btn btn-sm" type="button" id="zReload">Lấy ảnh</button>
+        </div>
+      </div>
+      <p class="hint" id="zHelp">Chọn 1 vùng bên phải rồi <b>bấm lên ảnh</b> để thêm điểm (điểm mới chèn vào cạnh gần nhất) ·
+        <b>kéo</b> điểm để sửa · <b>bấm đúp / chuột phải</b> vào điểm để xóa. Tọa độ lưu theo độ phân giải gốc của video.</p>
+      <div class="warn-box" id="zWarn" hidden></div>
+      <div class="zone-layout">
+        <div class="zone-canvas-wrap" id="zWrap"><canvas id="zCanvas"></canvas></div>
+        <div class="zone-side">
+          <div id="zList"></div>
+          <button class="btn btn-sm" type="button" id="zAdd">+ Thêm vùng</button>
+          <small class="err" id="zErr"></small>
+          <button class="btn btn-primary btn-wide" type="button" id="zSave">Lưu vùng &amp; nạp lại camera</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 11.2 Bảng mức độ vi phạm -->
+  <main class="admin-page" id="violationsView" hidden>
+    <section class="panel">
+      <div class="panel-head">
+        <h2 class="panel-title">MỨC ĐỘ VI PHẠM &amp; PHÂN CẤP CẢNH BÁO</h2>
+        <button class="btn btn-sm btn-primary" type="button" id="vAdd">+ Thêm loại vi phạm</button>
+      </div>
+      <p class="hint">Ngưỡng leo thang tính theo giây video kể từ khi vi phạm bắt đầu. Để trống = không leo thang.
+        Lưu xong các camera nạp lại ngay (sự kiện đang diễn ra được chốt kết thúc).</p>
+      <div class="table-wrap">
+        <table class="sched vtable">
+          <thead><tr><th>Loại vi phạm</th><th>Tên</th><th>Mức độ</th><th>Leo thang sau (s)</th><th>Popup</th>
+            <th>Âm báo</th><th>Màu</th><th></th></tr></thead>
+          <tbody id="vBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- 8.6 Dòng thời gian -->
+  <main class="admin-page" id="timelineView" hidden>
+    <section class="panel">
+      <div class="panel-head">
+        <h2 class="panel-title">DÒNG THỜI GIAN</h2>
+        <div class="filters">
+          <input type="date" id="tDate" aria-label="Ngày">
+          <select id="tRange" aria-label="Khoảng hiển thị">
+            <option value="auto">Quanh lúc có hoạt động</option>
+            <option value="day">Cả ngày (00:00–24:00)</option>
+          </select>
+          <button class="btn btn-sm" type="button" id="tRefresh">Làm mới</button>
+        </div>
+      </div>
+      <div class="tl-legend">
+        <span><i class="sw idle"></i>Video nền</span><span><i class="sw incident"></i>Video sự cố</span>
+        <span><i class="sw live"></i>Nguồn trực tiếp</span><span><i class="sw upcoming"></i>Lịch chờ</span>
+        <span><i class="sw dot"></i>Sự kiện (bấm để xem lại)</span>
+      </div>
+      <div id="tBody"></div>
+    </section>
+  </main>
+
+  <!-- 8.2 Thư viện video -->
+  <main class="admin-page" id="libraryView" hidden>
+    <section class="panel">
+      <div class="panel-head">
+        <h2 class="panel-title">THƯ VIỆN VIDEO <span class="count" id="libCount">0</span></h2>
+        <div class="filters">
+          <select id="libCam" aria-label="Lọc theo camera"><option value="">Tất cả camera</option></select>
+          <select id="libKind" aria-label="Lọc theo loại">
+            <option value="">Mọi loại</option>
+            <option value="idle">Video nền</option>
+            <option value="incident">Video sự cố</option>
+            <option value="unused">Video không dùng</option>
+          </select>
+        </div>
+      </div>
+      <!-- Task 12: dung luong luu tru -->
+      <div class="storage-bar" id="libStorage">
+        <span id="stVideos">Video: …</span>
+        <span id="stEvidence">Ảnh bằng chứng: …</span>
+        <span id="stUnused"></span>
+        <button class="btn btn-sm" type="button" id="btnCleanEvidence">Dọn ảnh bằng chứng cũ…</button>
+      </div>
+      <div class="lib-grid" id="libList"></div>
+    </section>
+  </main>
+
+  <!-- 8.4 Camera -->
+  <main class="admin-page" id="camerasView" hidden>
+    <section class="panel">
+      <div class="panel-head">
+        <h2 class="panel-title">CAMERA</h2>
+        <button class="btn btn-sm btn-primary" type="button" id="btnAddCam">+ Thêm camera</button>
+      </div>
+      <div class="cam-grid" id="camGrid"></div>
+    </section>
+  </main>
+
+  <main class="admin-layout" id="appView" hidden>
+    <!-- 8.1 Upload & lên lịch -->
+    <section class="panel" aria-labelledby="upTitle">
+      <h2 class="panel-title" id="upTitle">TẢI VIDEO LÊN &amp; LÊN LỊCH PHÁT</h2>
+      <form id="uploadForm" novalidate>
+        <div class="form-grid">
+          <label>Camera
+            <select id="uCam" required></select>
+          </label>
+          <fieldset class="seg">
+            <legend>Loại video</legend>
+            <label><input type="radio" name="kind" value="incident" checked> Video sự cố</label>
+            <label><input type="radio" name="kind" value="idle"> Video nền</label>
+          </fieldset>
+
+          <label class="span2">File video (.mp4, tối đa 500MB)
+            <input type="file" id="uFile" accept="video/mp4,.mp4" required>
+          </label>
+          <div class="file-meta span2" id="uFileInfo" hidden></div>
+
+          <div class="span2 incident-opts" id="uIncidentOpts">
+            <label>Phát lúc
+              <span class="inline">
+                <input type="datetime-local" id="uStart" step="1">
+                <button type="button" class="btn btn-sm" id="btnNow">Bây giờ</button>
+              </span>
+              <small class="hint" id="uStartHint">Mặc định: phát ngay khi tải xong. Chỉnh sang tương lai để hẹn giờ.</small>
+            </label>
+            <label class="check"><input type="checkbox" id="uLibOnly"> Chỉ lưu vào thư viện (chưa lên lịch)</label>
+          </div>
+          <p class="hint span2" id="uIdleHint" hidden>Video nền phát lặp liên tục khi camera không có sự cố, nên
+            không có ô thời gian. Video nền phải "sạch" (không có vi phạm) – hệ thống sẽ tự quét kiểm tra.</p>
+
+          <div class="conflict span2" id="uConflict" hidden></div>
+          <p class="hint span2">Không cần chọn loại vi phạm – AI tự phát hiện theo vùng nguy hiểm của camera.</p>
+        </div>
+        <div class="progress" id="uProgress" hidden><div class="bar"></div><span class="mono"></span></div>
+        <small class="err" id="uErr"></small>
+        <div class="modal-foot">
+          <button type="submit" class="btn btn-primary" id="btnUpload">Tải lên</button>
+        </div>
+      </form>
+
+      <h3 class="sub-title">Video tải lên gần đây <span class="count" id="recCount">0</span></h3>
+      <div class="library" id="recList"></div>
+    </section>
+
+    <!-- 8.3 Lịch phát -->
+    <section class="panel" aria-labelledby="schTitle">
+      <div class="panel-head">
+        <h2 class="panel-title" id="schTitle">LỊCH PHÁT</h2>
+        <div class="filters">
+          <select id="fCam" aria-label="Lọc theo camera"><option value="">Tất cả camera</option></select>
+          <select id="fStatus" aria-label="Lọc theo trạng thái">
+            <option value="">Mọi trạng thái</option>
+            <option value="PENDING">Chờ</option>
+            <option value="PLAYING">Đang phát</option>
+            <option value="DONE">Đã phát</option>
+            <option value="INTERRUPTED">Bị ngắt</option>
+            <option value="MISSED">Bỏ lỡ</option>
+            <option value="CANCELLED">Đã hủy</option>
+          </select>
+          <button class="btn btn-sm" type="button" id="btnRefresh">Làm mới</button>
+        </div>
+      </div>
+      <div class="cam-strip" id="camStrip"></div>
+      <div class="table-wrap">
+        <table class="sched">
+          <thead>
+            <tr>
+              <th>Lịch</th><th>Camera</th><th>Video</th><th>Phát lúc</th><th>Dự kiến / thực tế</th>
+              <th>Trạng thái</th><th></th>
+            </tr>
+          </thead>
+          <tbody id="schedBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Hộp thoại dùng chung (xem trước video, xác nhận, hẹn giờ, form camera) -->
+  <div class="modal-backdrop" id="dlg" hidden>
+    <div class="modal dlg" role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
+      <div class="modal-head">
+        <h2 id="dlgTitle"></h2>
+        <button type="button" class="icon-btn" id="dlgClose" aria-label="Đóng">✕</button>
+      </div>
+      <div id="dlgBody"></div>
+      <div class="modal-foot" id="dlgFoot"></div>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="assertive"></div>
+
+  <script src="js/admin/api.js?v=20261121_t12"></script>
+  <script src="js/admin/upload.js?v=20261121_t12"></script>
+  <script src="js/admin/schedules.js?v=20261121_t12"></script>
+  <script src="js/admin/library.js?v=20261121_t12"></script>
+  <script src="js/admin/cameras.js?v=20261121_t12"></script>
+  <script src="js/admin/zones.js?v=20261121_t12"></script>
+  <script src="js/admin/violations.js?v=20261121_t12"></script>
+  <script src="js/admin/timeline.js?v=20261121_t12"></script>
+  <script src="js/admin/main.js?v=20261121_t12"></script>
+</body>
+
+</html>

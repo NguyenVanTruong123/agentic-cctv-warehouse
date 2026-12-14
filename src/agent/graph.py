@@ -33,11 +33,11 @@ from langgraph.graph import StateGraph, START, END
 from langgraph.prebuilt import ToolNode
 
 from src.agent.state import AgentState
-from src.agent.tools import ALL_TOOLS
+from src.agent.tools import ALL_TOOLS, IS_ADMIN
 from src.agent.prompts import get_system_prompt
 
 
-def init_models():
+def init_models(tools=ALL_TOOLS):
     """Khoi tao ca 2 mo hinh: Google Gemini (chinh) va DeepSeek (du phong)."""
     google_key = os.getenv("GOOGLE_API_KEY", "")
     deepseek_key = os.getenv("DEEPSEEK_API_KEY", "")
@@ -50,7 +50,7 @@ def init_models():
                 google_api_key=google_key,
                 temperature=0.1,
                 max_retries=0
-            ).bind_tools(ALL_TOOLS)
+            )
         except Exception as e:
             print(f"[WARN] Khong the khoi tao Gemini: {e}")
 
@@ -63,11 +63,14 @@ def init_models():
                 model="deepseek-chat",
                 temperature=0.1,
                 max_retries=1
-            ).bind_tools(ALL_TOOLS)
+            )
             print("[INFO] Da san sang mo hinh du phong DeepSeek Chat")
         except Exception as e:
             print(f"[WARN] Khong the khoi tao DeepSeek: {e}")
 
+    if tools:
+        primary_model = primary_model.bind_tools(tools) if primary_model else None
+        fallback_model = fallback_model.bind_tools(tools) if fallback_model else None
     return primary_model, fallback_model
 
 
@@ -249,6 +252,7 @@ if __name__ == "__main__":
     print(" - Go 'exit' hoac 'quit' de thoat.")
     print("=" * 70 + "\n")
 
+    IS_ADMIN.set(True)   # chay truc tiep tren may chu = nguoi quan tri
     chat_history = []
     default_camera = "CAM-03"
 

@@ -11,6 +11,7 @@ async function initCameras() {
         state.selectedCam = data[0].id;
         renderCameras();
         renderStage();
+        if (typeof initLive === 'function') initLive();   // camera ảo (live.js) – tắt thì web giữ như cũ
         return;
       }
     }
@@ -36,13 +37,21 @@ async function initCameras() {
 function renderCameras() {
   el.camList.innerHTML = '';
   state.cameras.forEach((cam) => {
-    const b = makeEl('button', 'btn cam-btn' + (cam.live ? ' on' : '') + (cam.id === state.selectedCam ? ' selected' : ''));
+    const info = typeof liveCamInfo === 'function' ? liveCamInfo(cam.id) : null;   // camera ảo (live.js)
+    const on = info ? !info.down : cam.live;
+    const b = makeEl('button', 'btn cam-btn' + (on ? ' on' : '') + (cam.id === state.selectedCam ? ' selected' : '')
+      + (info && info.alarm ? ' alarm' : '') + (info && info.down ? ' down' : ''));
     b.type = 'button';
     b.appendChild(makeEl('span', 'dot'));
     const box = makeEl('span');
     box.appendChild(document.createTextNode(cam.name.split(' - ')[1] ? cam.id + ': ' + cam.name.split(' - ')[1] : cam.name));
-    box.appendChild(makeEl('small', '', cam.live ? 'Đang trực tiếp (ACTIVE)' : 'Ngoại tuyến (OFFLINE)'));
+    box.appendChild(makeEl('small', '', info ? info.text : (cam.live ? 'Đang trực tiếp (ACTIVE)' : 'Ngoại tuyến (OFFLINE)')));
     b.appendChild(box);
+    if (info && info.count) {
+      const badge = makeEl('span', 'cam-badge', String(info.count));
+      badge.title = `${info.count} sự kiện đang diễn ra`;
+      b.appendChild(badge);
+    }
     b.addEventListener('click', () => selectCamera(cam.id));
     el.camList.appendChild(b);
   });
@@ -55,6 +64,10 @@ function renderCameras() {
 function selectCamera(id) {
   state.selectedCam = id;
   state.activeVideo = null;
+  if (typeof LIVE !== 'undefined') {
+    LIVE.playback = null;                                       // chọn camera = quay về LIVE
+    el.stage.classList.toggle('alarm', typeof ongoingCount === 'function' && ongoingCount(id) > 0);
+  }
   renderCameras();
   renderStage();
   if (typeof renderLibrary === 'function') renderLibrary();

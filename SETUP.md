@@ -6,7 +6,7 @@
 ## 0. Vì sao cần file zip?
 
 Git **không chứa** video, ảnh bằng chứng và model AI (file quá lớn, đã bị loại trong `.gitignore`).
-Các file này được gửi riêng trong gói **`cctv_assets.zip`** (~250 MB). Thiếu gói này thì:
+Các file này được gửi riêng trong gói **`cctv_assets.zip`** (~260 MB). Thiếu gói này thì:
 - Web không phát được video camera.
 - Agent không gửi được ảnh bằng chứng.
 - Không phát hiện được vật cản (thiếu model `weights/pallet_*.pt`).
@@ -49,7 +49,9 @@ agentic-cctv-warehouse/
 │   ├── vatcanchanduongxenang.mp4                       (CAM-01)
 │   ├── vat_can_chan_duong_di_thoat_hiem_1.mp4          (CAM-02, video 1)
 │   ├── vat_can_chan_duong_di_thoat_hiem_2.mp4          (CAM-02, video 2)
-│   └── YTSave.to_YouTube_Media_DU4aGZdyJBI_warehouse-camera-hd-sdi_001_1080p.mp4  (CAM-03)
+│   ├── YTSave.to_YouTube_Media_DU4aGZdyJBI_warehouse-camera-hd-sdi_001_1080p.mp4  (CAM-03)
+│   ├── 4477607-hd_1280_720_30fps.mp4                   (CAM-04, video nền - ai cũng mặc áo phản quang)
+│   └── 10817415-hd_1280_720_30fps.mp4                  (CAM-04, video sự cố - 1 người không mặc áo)
 ├── storage/
 │   ├── cctv_videos/                    ← video đã render khung đỏ để phát trên web (từ zip)
 │   │   ├── vat_can_xe_nang_preview.mp4
@@ -71,7 +73,7 @@ agentic-cctv-warehouse/
 Get-ChildItem data/videos, storage/cctv_videos, weights -Filter *.* | Select-Object FullName, Length
 ```
 
-Phải thấy đủ 4 video gốc, 4 video preview và 2 file `.pt` trong `weights/`.
+Phải thấy đủ 6 video gốc, 4 video preview và 2 file `.pt` trong `weights/`.
 
 ## 4. Tạo môi trường Python & cài thư viện
 
@@ -129,15 +131,74 @@ Mở trình duyệt: **http://localhost:8000**
 
 Kiểm tra API: http://localhost:8000/api/v1/health
 
+## 6b. Camera ảo (giả lập camera chạy liên tục)
+
+Camera ảo phát **video nền** lặp vô hạn; video **sự cố** được lên lịch phát chen vào (phát ngay / hẹn giờ).
+YOLO phân tích **1 frame/giây theo giờ thật**, tạo / cập nhật / kết thúc sự kiện ngay khi video đang chạy và đẩy cảnh
+báo realtime (SSE) sang web xem camera (khung đỏ, popup, âm báo).
+
+**Lần đầu (sau khi giải nén zip):**
+
+```powershell
+pip install -r requirements.txt                 # có thêm imageio-ffmpeg (kèm sẵn ffmpeg) và pytest
+python scripts/seed_recordings.py               # cắt 4 video nền, đăng ký video vào thư viện, gắn video cho sự kiện mẫu
+```
+
+**Thêm vào `.env`:**
+
+```env
+ENABLE_VIRTUAL_CAMERAS=true        # bật camera ảo cùng server (false/không có = tắt, web chạy như cũ)
+ADMIN_PASSWORD=<mật khẩu riêng>    # đăng nhập trang quản trị; để trống = không ai đăng nhập được
+```
+
+Chạy server như bước 6 rồi mở:
+
+| Trang | Dùng để |
+|---|---|
+| http://localhost:8000 | Xem camera LIVE: khung đỏ, popup + âm báo (bấm "🔕 Bật âm báo" 1 lần), ⏪ xem lại sự kiện |
+| http://localhost:8000/admin.html | Quản trị: tải video lên & lên lịch, thư viện video, camera (bật/tắt/tốc độ/sửa/thêm), vẽ vùng nguy hiểm + luật, mức độ vi phạm, dòng thời gian, dung lượng |
+
+**Demo nhanh (không cần giao diện)** – server đang chạy:
+
+```powershell
+python scripts/play_incident.py --list                     # xem video sự cố
+python scripts/play_incident.py CAM-02 REC-0005 --speed 2  # CAM-02 phát video có ghế chắn lối thoát hiểm (x2)
+```
+
+→ ~12 giây sau (x2) web hiện khung đỏ + popup "VI PHẠM"; sau 30 giây video → "LEO THANG"; hết video → về nền → sau 5 giây kết thúc.
+
+> **Máy yếu?** 3 camera cùng chạy YOLO tốn CPU (khi demo để tốc độ ≤ x2). Có thể dùng **chế độ replay**: chạy
+> `python scripts/build_timelines.py` (tính sẵn kết quả YOLO, vài phút) rồi đổi camera sang "Replay" ở trang quản trị
+> → giảm ~10 lần CPU, kết quả giống hệt. Chạy lại `build_timelines.py` sau khi đổi video / vùng / luật.
+
+**Dùng camera thật (tùy chọn)** – trang quản trị → Camera → Sửa → "Nguồn trực tiếp":
+
+- Webcam: nhập `0` (webcam đầu tiên).
+- RTSP: nhập `rtsp://...`. Muốn giả lập RTSP từ file video: chạy [MediaMTX](https://github.com/bluenviron/mediamtx/releases)
+  rồi `ffmpeg -re -stream_loop -1 -i data/videos/cam02_idle.mp4 -c copy -f rtsp rtsp://localhost:8554/cam02`,
+  nhập nguồn `rtsp://localhost:8554/cam02`. Mất tín hiệu → web hiện "MẤT TÍN HIỆU", tự kết nối lại.
+- Đổi nguồn khác độ phân giải → vẽ lại vùng ở tab "Vẽ vùng".
+
+**ffmpeg:** đã có sẵn qua gói pip `imageio-ffmpeg` (cắt video nền, chuyển mã video upload sang H.264). Cài ffmpeg
+hệ thống (`winget install Gyan.FFmpeg`) chỉ cần nếu muốn chạy lệnh `ffmpeg` trực tiếp (VD giả lập RTSP).
+
+Log camera ảo: `storage/logs/camera.log`.
+
 ## 7. Các script hữu ích (không bắt buộc)
 
 | Lệnh | Tác dụng |
 |---|---|
 | `python scripts/view_db.py` | Xem nhanh dữ liệu trong SQLite |
-| `python scripts/scan_cam02_obstruction.py` | Quét lại video CAM-02 tìm vật cản, ghi sự kiện vào DB |
-| `python scripts/render_obstacle_video.py` | Render lại video preview có khung đỏ |
-| `python scripts/select_zone.py` | Vẽ lại vùng đa giác nguy hiểm cho camera (khi đổi video) |
+| `python scripts/seed_recordings.py` | Đăng ký video nền / sự cố vào thư viện, gắn video cho sự kiện mẫu (chạy lại an toàn) |
+| `python scripts/play_incident.py CAM-02 REC-0005` | Phát / hẹn giờ (`--at`) / thay thế (`--replace`) video sự cố qua API quản trị |
+| `python scripts/scan_recording.py --camera CAM-02` | Quét nhanh video → nạp sự kiện (cùng detector + tracker của camera ảo) |
+| `python scripts/build_timelines.py` | Tính sẵn kết quả YOLO cho chế độ replay |
+| `python scripts/e2e_virtual_camera.py [--with-agent]` | Chạy 7 kịch bản kiểm thử trọn luồng → `docs/TEST_REPORT_VIRTUAL_CAMERA.md` (tự sao lưu & khôi phục DB) |
+| `python -m pytest tests/` | Chạy toàn bộ test tự động |
+| `python scripts/render_obstacle_video.py` | Render lại video preview có khung đỏ (cũ) |
+| `python scripts/select_zone.py` | Vẽ vùng bằng cửa sổ OpenCV (cũ – nên dùng tab "Vẽ vùng" ở trang quản trị) |
 | `python scripts/train_yolo.py` | Huấn luyện lại model pallet/xe nâng từ `dataset/` |
+| ~~`python scripts/scan_cam02_obstruction.py`~~ | Đã ngừng dùng – thay bằng `scan_recording.py` |
 
 > Script dùng YOLO-World (`yolov8s-worldv2.pt`) sẽ tự tải thêm model CLIP lần đầu chạy (~340 MB, cần Internet).
 
@@ -151,10 +212,17 @@ Kiểm tra API: http://localhost:8000/api/v1/health
 | `ModuleNotFoundError: src` | Phải chạy lệnh từ thư mục gốc repo, không `cd` vào `src/` |
 | `FileNotFoundError: weights/pallet_...pt` | Thiếu thư mục `weights/` từ zip |
 | Gửi email thất bại | Chưa cấu hình `SMTP_*`, hoặc dùng mật khẩu Gmail thường thay vì App Password |
+| Web không có nhãn "🔴 LIVE", không có chip "Camera ảo" | Chưa có `ENABLE_VIRTUAL_CAMERAS=true` trong `.env` (web chạy chế độ cũ) |
+| Camera "MẤT TÍN HIỆU – chưa có video nền" | Chưa chạy `scripts/seed_recordings.py`, hoặc camera mới chưa upload video nền |
+| Trang quản trị báo "Chưa cấu hình ADMIN_PASSWORD" | Thêm `ADMIN_PASSWORD=...` vào `.env` rồi khởi động lại server |
+| Log báo "Xu ly cham, bo qua N frame" | CPU không kịp (nhiều camera / tốc độ cao / nhiều luật): giảm tốc độ, bớt luật, hoặc dùng chế độ replay |
+| Không nghe âm báo | Trình duyệt chặn âm thanh tới khi bấm "🔕 Bật âm báo" trên trang xem camera |
 
 ## 9. Ghi chú cho trợ lý AI
 
 - Kiến trúc tổng quan: xem `README.md` và `docs/SYSTEM_ARCHITECTURE.md`.
 - Backend: `src/api/main.py` (FastAPI). Agent: `src/agent/` (LangGraph, Gemini 2.5 Flash, fallback DeepSeek). CV: `src/cv_engine/` + `scripts/`. DB: `src/database/db_manager.py` (SQLite `storage/cctv_warehouse.db`).
-- Tọa độ polygon trong `config/cameras.json` được vẽ cho **đúng các video trong zip** (theo độ phân giải gốc). Nếu dùng video khác phải vẽ lại bằng `scripts/select_zone.py`.
+- Tọa độ polygon trong `config/cameras.json` được vẽ cho **đúng các video trong zip** (theo độ phân giải gốc). Nếu dùng video khác phải vẽ lại ở tab "Vẽ vùng" của `/admin.html`.
+- Camera ảo: `src/cv_engine/` (`frame_source` → `detectors` → `event_tracker` → `services/alert_bus`, điều phối bởi `camera_manager`; `replay`, `offline_scan`). API: `src/api/stream.py` (status, SSE, timeline, playback), `src/api/admin.py` (quản trị). Web: `web/js/live.js`, `web/admin.html` + `web/js/admin/`. Tiến độ & quyết định thiết kế: `docs/PROGRESS_VIRTUAL_CAMERA.md`.
+- Phần Agent nhận cảnh báo realtime bằng `from src.services.alert_bus import add_listener; add_listener(fn, types={"EVENT_ESCALATED"})`.
 - Không commit các file media/model/`.env`; chúng đã được loại trong `.gitignore`.

@@ -4,6 +4,7 @@ Dinh nghia cac cong cu (@tool) ket noi truc tiep vao Database SQLite.
 Cac cong cu nay duoc bien dich thanh JSON Schema de LLM tu dong goi thong qua Function Calling.
 """
 
+import contextvars
 import json
 from typing import Optional, List, Dict, Any
 from langchain_core.tools import tool
@@ -150,6 +151,13 @@ def get_safety_stats() -> str:
     return json.dumps(stats, ensure_ascii=False, indent=2)
 
 
+# Chi True khi nguoi goi da dang nhap quan doc (API chat dat theo phien). Cac tool lam thay doi du lieu /
+# gui email ra ngoai phai kiem tra co nay, neu khong ai cung sai khien duoc Agent.
+IS_ADMIN: contextvars.ContextVar[bool] = contextvars.ContextVar("is_admin", default=False)
+NEED_LOGIN = ("TU CHOI: thao tac nay can dang nhap quan doc. Hay bao nguoi dung bam nut 'Đăng nhập' o dau trang "
+              "roi yeu cau lai. Chua co gi duoc thay doi / gui di.")
+
+
 @tool
 def update_safety_event_status(event_id: str, status: str) -> str:
     """
@@ -162,6 +170,8 @@ def update_safety_event_status(event_id: str, status: str) -> str:
           + 'UNRESOLVED' (hoac 'Chưa xử lý'): Khi su co chua duoc giai quyet hoac can mo lai.
           + 'IN_PROGRESS' (hoac 'Đang xử lý'): Dang cu nguoi di kiem tra/giai toa.
     """
+    if not IS_ADMIN.get():
+        return NEED_LOGIN
     clean_id = event_id.strip()
     status_lower = status.lower().strip()
     if "unresolved" in status_lower or "chưa" in status_lower or "chua" in status_lower:
@@ -264,6 +274,8 @@ def confirm_and_send_dispatch_email(
       - email_body: Than bai thong diep da duoc xac nhan.
       - note: Ghi chu them cua Quan doc.
     """
+    if not IS_ADMIN.get():
+        return NEED_LOGIN
     target_event = db_manager.get_event_by_id(event_id)
     if not target_event:
         return f"Khong tim thay su kien vi pham '{event_id}'."
@@ -290,6 +302,14 @@ def confirm_and_send_dispatch_email(
         return f"THẤT BẠI: Lỗi gửi email qua SMTP: {res.get('error')}"
 
 
+@tool
+def create_shift_report(date: Optional[str] = None) -> str:
+    """Lap bao cao giao ca (so lieu, viec ton, nhan xet). date dang YYYY-MM-DD, de trong = hom nay.
+    Dung khi nguoi dung hoi 'bao cao giao ca', 'tong ket ca', 'tong ket hom nay'."""
+    from src.agent.report import build_shift_report
+    return build_shift_report(date)["body"]
+
+
 # Danh sach toan bo tools cung cap cho Agent
 ALL_TOOLS = [
     query_safety_events,
@@ -298,6 +318,7 @@ ALL_TOOLS = [
     get_safety_stats,
     update_safety_event_status,
     draft_dispatch_email,
-    confirm_and_send_dispatch_email
+    confirm_and_send_dispatch_email,
+    create_shift_report
 ]
 

@@ -15,6 +15,10 @@ function renderStage() {
     el.osdCode.textContent = vid.code; el.osdState.textContent = 'VIDEO ĐÃ NẠP';
     el.btnPlay.disabled = false;
     updatePlayLabel();
+  } else if (cam && typeof LIVE !== 'undefined' && LIVE.enabled) {
+    // Camera ảo đang bật: xem trực tiếp theo trạng thái server (live.js) / xem lại sự kiện
+    renderLiveStage(cam.id);
+    updatePlayLabel();
   } else if (cam && cam.videoUrl) {
     // Đang xem camera trực tiếp từ nhà kho có luồng/tệp video thật
     if (!el.video.src || !el.video.src.includes(cam.videoUrl)) {
@@ -53,7 +57,7 @@ function toggleFullscreen() {
   else toast('Trình duyệt không hỗ trợ phóng to.', 'warn');
 }
 
-/* Khung đỏ cảnh báo – toạ độ theo %, dữ liệu do backend cung cấp sau này */
+/* Khung đỏ kiểu cũ (toạ độ %) – camera ảo dùng canvas #overlay trong live.js thay cho phần này */
 function drawBox(b) {
   const d = makeEl('div', 'bbox');
   Object.assign(d.style, { left: b.x + '%', top: b.y + '%', width: b.w + '%', height: b.h + '%' });
@@ -72,6 +76,13 @@ function seekTo(code, seconds, videoUrl) {
   // 1. Tự động đồng bộ Camera nếu code được chỉ định khác camera đang chọn
   const targetCamId = code || state.selectedCam;
   const cam = state.cameras.find((c) => c.id === targetCamId);
+
+  // Camera ảo đang bật: tua = chế độ ⏪ PLAYBACK (có nút "Quay về LIVE"), không đè video LIVE
+  if (cam && typeof LIVE !== 'undefined' && LIVE.enabled) {
+    const s = LIVE.status[cam.id];
+    enterPlayback(cam.id, videoUrl || cam.videoUrl || (s && s.url), seconds, `Tua vi phạm (${seconds}s)`);
+    return;
+  }
 
   if (cam) {
     if (state.selectedCam !== cam.id || state.activeVideo) {

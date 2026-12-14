@@ -7,6 +7,16 @@
       "video_path": "data/videos/vatcanchanduongxenang.mp4",
       "virtual_start_time": "09:15:00",
       "fps_sample_rate": 1,
+      "detector": "obstacle",
+      "obstacle_model": "pallet",
+      "violation_type": "PATHWAY_OBSTRUCTION",
+      "gap_seconds": 5,
+      "escalate_after_seconds": null,
+      "source": null,
+      "frame_size": [
+        1920,
+        1080
+      ],
       "danger_zones": [
         {
           "zone_id": "ZONE_FORKLIFT_OBSTACLE",
@@ -30,6 +40,17 @@
               1275,
               1078
             ]
+          ],
+          "rules": [
+            {
+              "detector": "obstacle",
+              "model": "pallet",
+              "violation_type": "PATHWAY_OBSTRUCTION"
+            },
+            {
+              "detector": "person",
+              "violation_type": "DANGER_ZONE_INTRUSION"
+            }
           ]
         }
       ]
@@ -41,6 +62,16 @@
       "video_path": "data/videos/vat_can_chan_duong_di_thoat_hiem_1.mp4",
       "virtual_start_time": "10:30:00",
       "fps_sample_rate": 1,
+      "detector": "obstacle",
+      "obstacle_model": "coco",
+      "violation_type": "EMERGENCY_EXIT_OBSTRUCTION",
+      "gap_seconds": 5,
+      "escalate_after_seconds": null,
+      "source": null,
+      "frame_size": [
+        1280,
+        720
+      ],
       "danger_zones": [
         {
           "zone_id": "ZONE_EMERGENCY_EXIT",
@@ -64,6 +95,42 @@
               524,
               716
             ]
+          ],
+          "rules": [
+            {
+              "detector": "obstacle",
+              "model": "coco",
+              "violation_type": "EMERGENCY_EXIT_OBSTRUCTION"
+            }
+          ]
+        },
+        {
+          "zone_id": "ZONE_PPE_CAM02",
+          "name": "Khu vực bắt buộc mặc áo bảo hộ",
+          "severity": "HIGH",
+          "polygon": [
+            [
+              470,
+              340
+            ],
+            [
+              1279,
+              340
+            ],
+            [
+              1279,
+              720
+            ],
+            [
+              470,
+              720
+            ]
+          ],
+          "rules": [
+            {
+              "detector": "ppe",
+              "violation_type": "UNIFORM_PPE_VIOLATION"
+            }
           ]
         }
       ]
@@ -75,6 +142,15 @@
       "video_path": "data/videos/YTSave.to_YouTube_Media_DU4aGZdyJBI_warehouse-camera-hd-sdi_001_1080p.mp4",
       "virtual_start_time": "14:05:00",
       "fps_sample_rate": 1,
+      "detector": "person",
+      "violation_type": "DANGER_ZONE_INTRUSION",
+      "gap_seconds": 5,
+      "escalate_after_seconds": null,
+      "source": null,
+      "frame_size": [
+        1728,
+        1080
+      ],
       "danger_zones": [
         {
           "zone_id": "ZONE_FORKLIFT_LANE",
@@ -98,6 +174,60 @@
               711,
               1010
             ]
+          ],
+          "rules": [
+            {
+              "detector": "person",
+              "violation_type": "DANGER_ZONE_INTRUSION"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "camera_id": "CAM-04",
+      "name": "Khu Vực Kệ Hàng - Kiểm Tra Áo Bảo Hộ",
+      "location": "Nhà Kho Thông Minh - Dãy Kệ Số 4",
+      "video_path": "data/videos/10817415-hd_1280_720_30fps.mp4",
+      "virtual_start_time": "08:00:00",
+      "fps_sample_rate": 1,
+      "detector": "person",
+      "violation_type": "UNIFORM_PPE_VIOLATION",
+      "gap_seconds": 5,
+      "escalate_after_seconds": null,
+      "source": null,
+      "frame_size": [
+        1280,
+        720
+      ],
+      "danger_zones": [
+        {
+          "zone_id": "ZONE_PPE_CAM04",
+          "name": "Khu vực bắt buộc mặc áo bảo hộ",
+          "severity": "HIGH",
+          "polygon": [
+            [
+              0,
+              0
+            ],
+            [
+              1279,
+              0
+            ],
+            [
+              1279,
+              719
+            ],
+            [
+              0,
+              719
+            ]
+          ],
+          "rules": [
+            {
+              "detector": "ppe",
+              "violation_type": "UNIFORM_PPE_VIOLATION"
+            }
           ]
         }
       ]

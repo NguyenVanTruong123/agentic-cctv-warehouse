@@ -7,12 +7,13 @@ FastAPI Backend Gateway - May chu tich hop toan dien cho He thong Giam sat Kho T
   4. Mount toan bo giao dien Frontend tai thu muc / de nguoi dung truy cap truc tiep tren trinh duyet.
 """
 
+import html
 import os
 import sys
 from pathlib import Path
 from typing import Optional, List, Dict, Any
 from pydantic import BaseModel
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Response, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -23,6 +24,12 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from src.database.db_manager import db_manager
 from src.agent.graph import chat_with_agent
+from src.agent.tools import IS_ADMIN
+from src.agent.proactive import proactive_agent
+from src.agent.journal import journal
+from src.agent.report import build_shift_report
+from src.api.admin import require_admin
+from src.api.stream import camera_video_url, resolve_event_video
 
 # Khoi tao ung dung FastAPI
 app = FastAPI(
@@ -35,21 +42,39 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,   # web cung nguon; khong cho trang khac gui kem cookie dang nhap
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Mount cac thu muc tinh (Static Files)
+# Mount cac thu muc tinh (Static Files) - CHI phuc vu dung loai file can thiet (Task 12):
+# truoc day mount ca thu muc storage/ va data/ -> lo ca file DB (storage/cctv_warehouse.db), events.json...
 STORAGE_DIR = PROJECT_ROOT / "storage"
 WEB_DIR = PROJECT_ROOT / "web"
 DATA_DIR = PROJECT_ROOT / "data"
 
-if STORAGE_DIR.exists():
-    app.mount("/storage", StaticFiles(directory=str(STORAGE_DIR)), name="storage")
 
-if DATA_DIR.exists():
-    app.mount("/data", StaticFiles(directory=str(DATA_DIR)), name="data")
+class RestrictedStaticFiles(StaticFiles):
+    """StaticFiles chi tra file co duoi cho phep (con lai 404)."""
+
+    def __init__(self, *args, allowed_suffixes=(), **kwargs):
+        self.allowed_suffixes = tuple(s.lower() for s in allowed_suffixes)
+        super().__init__(*args, **kwargs)
+
+    async def get_response(self, path: str, scope):
+        if not path.lower().endswith(self.allowed_suffixes):
+            raise HTTPException(status_code=404, detail="Not Found")
+        return await super().get_response(path, scope)
+
+
+for _url_path, _dir, _suffixes in [
+    ("/data/videos", DATA_DIR / "videos", (".mp4",)),                          # video camera ao (tua duoc - HTTP Range)
+    ("/storage/evidence", STORAGE_DIR / "evidence", (".jpg", ".jpeg", ".png")),  # anh bang chung
+    ("/storage/cctv_videos", STORAGE_DIR / "cctv_videos", (".mp4",)),           # video preview cu
+]:
+    _dir.mkdir(parents=True, exist_ok=True)
+    app.mount(_url_path, RestrictedStaticFiles(directory=str(_dir), allowed_suffixes=_suffixes),
+              name=_url_path.strip("/").replace("/", "_"))
 
 
 # ==============================================================================
@@ -95,29 +120,8 @@ def get_cameras():
     result = []
     for c in cameras:
         cam_id = c["camera_id"]
-        # Gan video cho camera
-        video_url = ""
-        if cam_id == "CAM-03":
-            preview_file = STORAGE_DIR / "cctv_videos" / "dock_boc_do_preview.mp4"
-            if preview_file.exists():
-                video_url = "/storage/cctv_videos/dock_boc_do_preview.mp4"
-            else:
-                video_url = "/data/videos/YTSave.to_YouTube_Media_DU4aGZdyJBI_warehouse-camera-hd-sdi_001_1080p.mp4"
-        elif cam_id == "CAM-01":
-            preview_file = STORAGE_DIR / "cctv_videos" / "vat_can_xe_nang_preview.mp4"
-            if preview_file.exists():
-                video_url = "/storage/cctv_videos/vat_can_xe_nang_preview.mp4"
-            else:
-                video_url = "/data/videos/VatCanChanLoiDiXeNang.mp4"
-        elif cam_id == "CAM-02":
-            preview_file = STORAGE_DIR / "cctv_videos" / "hanh_lang_thoat_hiem_preview_1.mp4"
-            if preview_file.exists():
-                video_url = "/storage/cctv_videos/hanh_lang_thoat_hiem_preview_1.mp4"
-            else:
-                video_url = "/data/videos/vat_can_chan_duong_di_thoat_hiem_1.mp4"
-        elif c.get("video_path"):
-            v_path = c["video_path"].replace("\\", "/").lstrip("/")
-            video_url = f"/{v_path}"
+        # Video dai dien: video nen dang dung cua camera (bang recordings), chua co thi video_path trong cau hinh
+        video_url = camera_video_url(db_manager, cam_id, c.get("video_path")) or ""
 
         result.append({
             "id": cam_id,
@@ -140,16 +144,9 @@ def get_events(camera_id: Optional[str] = None, date: Optional[str] = None):
         if ev.get("evidence_image"):
             evidence_url = "/" + ev["evidence_image"].replace("\\", "/")
 
-        ev_id = ev.get("event_id", "")
-        ev_video_url = ""
-        if ev_id in ["EVT-20261021-001", "EVT-20261021-002"]:
-            ev_video_url = "/storage/cctv_videos/hanh_lang_thoat_hiem_preview_2.mp4"
-        elif ev_id == "EVT-20261020-003":
-            ev_video_url = "/storage/cctv_videos/hanh_lang_thoat_hiem_preview_1.mp4"
-        elif ev.get("camera_id") == "CAM-01":
-            ev_video_url = "/storage/cctv_videos/vat_can_xe_nang_preview.mp4"
-        elif ev.get("camera_id") == "CAM-03":
-            ev_video_url = "/storage/cctv_videos/dock_boc_do_preview.mp4"
+        # Video chua su kien: theo recording_id / playback_log (khong gan cung ten file)
+        video = resolve_event_video(db_manager, ev) or {}
+        ev_video_url = video.get("url") or ""
 
         formatted.append({
             "id": ev["event_id"],
@@ -162,7 +159,7 @@ def get_events(camera_id: Optional[str] = None, date: Optional[str] = None):
             "severity": ev.get("severity", "Cao"),
             "status": ev.get("status", "UNRESOLVED"),
             "lifecycle_status": ev.get("lifecycle_status", "ENDED"),
-            "seek_second": ev.get("start_second", 0),
+            "seek_second": video.get("seek_second", ev.get("start_second", 0)),
             "evidenceUrl": evidence_url,
             "videoUrl": ev_video_url,
             "description": ev.get("description", "")
@@ -175,7 +172,7 @@ class UpdateEventStatusRequest(BaseModel):
 
 
 @app.post("/api/v1/events/{event_id}/status")
-def update_event_status_api(event_id: str, req: UpdateEventStatusRequest):
+def update_event_status_api(event_id: str, req: UpdateEventStatusRequest, _: str = Depends(require_admin)):
     """Cap nhat trang thai xu ly cua mot su kien vi pham."""
     raw_status = req.status.strip()
     status_lower = raw_status.lower()
@@ -226,7 +223,7 @@ class DispatchSendRequest(BaseModel):
 
 
 @app.post("/api/v1/dispatch/draft")
-def draft_dispatch_email_api(req: DispatchDraftRequest):
+def draft_dispatch_email_api(req: DispatchDraftRequest, _: str = Depends(require_admin)):
     """Tao ban thao email yeu cau giai toa hien truong de quan doc kiem tra truoc khi gui."""
     ev = db_manager.get_event_by_id(req.event_id)
     if not ev:
@@ -254,7 +251,7 @@ def draft_dispatch_email_api(req: DispatchDraftRequest):
 
 
 @app.post("/api/v1/dispatch/send")
-def send_dispatch_email_api(req: DispatchSendRequest):
+def send_dispatch_email_api(req: DispatchSendRequest, _: str = Depends(require_admin)):
     """Xac nhan va thuc su ban email dieu phoi khan cap qua Gmail SMTP."""
     ev = db_manager.get_event_by_id(req.event_id)
     if not ev:
@@ -287,6 +284,107 @@ def send_dispatch_email_api(req: DispatchSendRequest):
     }
 
 
+# ==============================================================================
+# AGENT TRUC CA (tu dieu tra khi co vi pham; nguoi duyet moi gui)
+# ==============================================================================
+class ApproveBriefRequest(BaseModel):
+    email_body: Optional[str] = None
+
+
+@app.get("/api/v1/agent/briefs")
+def list_agent_briefs():
+    return proactive_agent.list()
+
+
+@app.post("/api/v1/agent/briefs/{brief_id}/approve")
+def approve_agent_brief(brief_id: str, req: ApproveBriefRequest, _: str = Depends(require_admin)):
+    """Quan doc duyet -> gui email Agent da soan (co the da sua) va chuyen su kien sang dang xu ly."""
+    brief = proactive_agent.claim(brief_id, "SENT")
+    if brief is None:
+        raise HTTPException(status_code=409, detail="Đề xuất không còn chờ duyệt")
+    ev = db_manager.get_event_by_id(brief["event_id"])
+    if not ev:
+        proactive_agent.release(brief_id)
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy sự kiện {brief['event_id']}")
+    draft = email_service.compose_dispatch_email(event=ev, custom_subject=brief["email_subject"],
+                                                 custom_message=req.email_body or brief["email_body"])
+    res = email_service.send_email(recipient=draft["recipient"], subject=draft["subject"],
+                                   body_html=draft["body_html"], body_text=draft["body_text"],
+                                   evidence_path=draft["evidence_path"])
+    if not res.get("success"):
+        proactive_agent.release(brief_id)
+        raise HTTPException(status_code=502, detail=f"Lỗi gửi email: {res.get('error')}")
+    db_manager.update_event_status(ev["event_id"], "IN_PROGRESS")
+    journal.add("Duyệt và gửi email", f"Gửi tới {res['recipient']}", ev["camera_id"], ev["event_id"], "Quản đốc")
+    return {"ok": True, "recipient": res["recipient"]}
+
+
+@app.post("/api/v1/agent/briefs/{brief_id}/dismiss")
+def dismiss_agent_brief(brief_id: str, _: str = Depends(require_admin)):
+    brief = proactive_agent.claim(brief_id, "DISMISSED")
+    if brief is None:
+        raise HTTPException(status_code=409, detail="Đề xuất không còn chờ duyệt")
+    journal.add("Bỏ qua đề xuất", "", brief["camera_id"], brief["event_id"], "Quản đốc")
+    return {"ok": True}
+
+
+@app.post("/api/v1/agent/briefs/{brief_id}/close")
+def close_agent_brief(brief_id: str, _: str = Depends(require_admin)):
+    brief = proactive_agent.claim_followup(brief_id, "CLOSE")
+    if brief is None:
+        raise HTTPException(status_code=409, detail="Không có đề xuất đóng sự kiện")
+    db_manager.update_event_status(brief["event_id"], "RESOLVED")
+    journal.add("Đóng sự kiện", "Theo đề xuất của Agent", brief["camera_id"], brief["event_id"], "Quản đốc")
+    return {"ok": True}
+
+
+@app.post("/api/v1/agent/briefs/{brief_id}/escalate")
+def escalate_agent_brief(brief_id: str, _: str = Depends(require_admin)):
+    brief = proactive_agent.claim_followup(brief_id, "ESCALATE")
+    if brief is None:
+        raise HTTPException(status_code=409, detail="Không có đề xuất leo thang")
+    follow = brief["followup"]
+    recipient = os.getenv("MANAGER_EMAIL") or email_service.default_recipient
+    res = _send_text_email(recipient, follow["email_subject"], follow["email_body"])
+    if not res.get("success"):
+        proactive_agent.release_followup(brief_id)
+        raise HTTPException(status_code=502, detail=f"Lỗi gửi email: {res.get('error')}")
+    journal.add("Leo thang", f"Gửi tới {recipient}", brief["camera_id"], brief["event_id"], "Quản đốc")
+    return {"ok": True, "recipient": recipient}
+
+
+def _send_text_email(recipient: str, subject: str, body: str) -> Dict[str, Any]:
+    safe = html.escape(body).replace("\n", "<br>")
+    return email_service.send_email(recipient=recipient, subject=subject, body_html=safe, body_text=body)
+
+
+class ShiftReportRequest(BaseModel):
+    subject: str
+    body: str
+
+
+@app.post("/api/v1/agent/shift-report")
+def make_shift_report(date: Optional[str] = None):
+    report = build_shift_report(date)
+    journal.add("Lập báo cáo giao ca", f"Ngày {report['date']}: {report['stats']['tong_vi_pham']} vi phạm")
+    return report
+
+
+@app.post("/api/v1/agent/shift-report/send")
+def send_shift_report(req: ShiftReportRequest, _: str = Depends(require_admin)):
+    recipient = os.getenv("MANAGER_EMAIL") or email_service.default_recipient
+    res = _send_text_email(recipient, req.subject, req.body)
+    if not res.get("success"):
+        raise HTTPException(status_code=502, detail=f"Lỗi gửi email: {res.get('error')}")
+    journal.add("Gửi báo cáo giao ca", f"Gửi tới {recipient}", actor="Quản đốc")
+    return {"ok": True, "recipient": recipient}
+
+
+@app.get("/api/v1/agent/journal")
+def agent_journal(limit: int = 200):
+    return {"stats": journal.stats(), "actions": journal.list(limit)}
+
+
 # Luu tru bo nho hoi thoai theo phien (Session Memory by thread_id)
 CHAT_SESSIONS: Dict[str, list] = {}
 
@@ -310,7 +408,7 @@ def trim_chat_history(messages: list, max_messages: int = 16) -> list:
 
 
 @app.post("/api/v1/chat", response_model=ChatResponse)
-def handle_chat(req: ChatRequest):
+def handle_chat(req: ChatRequest, request: Request):
     """
     Endpoint tiep nhan hoi thoai tu nguoi dung, kich hoat LangGraph ReAct Agent:
       - Duy tri bo nho hoi thoai State theo thread_id (Multi-turn conversation)
@@ -324,6 +422,13 @@ def handle_chat(req: ChatRequest):
     # 1. Lay lich su hoi thoai cua phien hien tai (cat tia an toan tu HumanMessage)
     session_id = req.thread_id or "default_session"
     history = trim_chat_history(CHAT_SESSIONS.get(session_id, []), max_messages=16)
+
+    try:
+        require_admin(request)
+        is_admin = True
+    except HTTPException:
+        is_admin = False
+    IS_ADMIN.set(is_admin)     # moi request chay trong context rieng
 
     try:
         reply_text, updated_messages = chat_with_agent(
@@ -398,24 +503,16 @@ def handle_chat(req: ChatRequest):
                 if not ev:
                     continue
 
-                cur_seek = float(ev.get("start_second", 6.0))
+                # Xác định đúng tệp video + giây tua của sự kiện (recording_id / playback_log, không gán cứng)
+                video = resolve_event_video(db_manager, ev) or {}
+                ev_video_url = video.get("url") or ""
+                cur_seek = float(video.get("seek_second", ev.get("start_second") or 0))
                 cur_img = "/" + ev["evidence_image"].replace("\\", "/") if ev.get("evidence_image") else ""
 
                 if seek_sec is None:
                     seek_sec = cur_seek
                 if evidence_img is None and cur_img:
                     evidence_img = cur_img
-
-                # Xác định đúng tệp video tương ứng của sự kiện đó
-                ev_video_url = ""
-                if ev_id in ["EVT-20261021-001", "EVT-20261021-002"]:
-                    ev_video_url = "/storage/cctv_videos/hanh_lang_thoat_hiem_preview_2.mp4"
-                elif ev_id == "EVT-20261020-003":
-                    ev_video_url = "/storage/cctv_videos/hanh_lang_thoat_hiem_preview_1.mp4"
-                elif ev.get("camera_id") == "CAM-01":
-                    ev_video_url = "/storage/cctv_videos/vat_can_xe_nang_preview.mp4"
-                elif ev.get("camera_id") == "CAM-03":
-                    ev_video_url = "/storage/cctv_videos/dock_boc_do_preview.mp4"
 
                 matched_events.append({
                     "id": ev["event_id"],
@@ -457,25 +554,18 @@ def handle_chat(req: ChatRequest):
                 target_cam_id = ev_src.split()[0]
         else:
             # Neu matched_events rong, tim camera duoc nhac toi trong user_msg hoac reply_text
-            cam_match = re.search(r"CAM-(?:0)?([1-3])|cam\s*(?:0)?([1-3])|camera\s*(?:0)?([1-3])", user_msg, re.IGNORECASE)
-            if not cam_match:
-                cam_match = re.search(r"CAM-(?:0)?([1-3])", reply_text, re.IGNORECASE)
-            if cam_match:
-                num = next((g for g in cam_match.groups() if g is not None), "")
-                if not num:
-                    sub_m = re.search(r"[1-3]", cam_match.group(0))
-                    num = sub_m.group(0) if sub_m else ""
-                if num:
-                    target_cam_id = f"CAM-{int(num):02d}"
+            known = {c["camera_id"] for c in db_manager.get_cameras()}
+            for text in (user_msg, reply_text):
+                found = [f"CAM-{int(n):02d}" for n in
+                         re.findall(r"(?:CAM-|cam(?:era)?\s*)0*(\d{1,3})", text, re.IGNORECASE)]
+                found = [c for c in found if c in known]
+                if found:
+                    target_cam_id = found[0]
+                    break
 
-        # Neu da xac dinh duoc target_cam_id ma chua co video_url thi lay mac dinh cua cam do
+        # Neu da xac dinh duoc target_cam_id ma chua co video_url thi lay video nen dang dung cua cam do
         if not ev_video_target and target_cam_id:
-            if target_cam_id == "CAM-01":
-                ev_video_target = "/storage/cctv_videos/vat_can_xe_nang_preview.mp4"
-            elif target_cam_id == "CAM-02":
-                ev_video_target = "/storage/cctv_videos/hanh_lang_thoat_hiem_preview_2.mp4"
-            elif target_cam_id == "CAM-03":
-                ev_video_target = "/storage/cctv_videos/dock_boc_do_preview.mp4"
+            ev_video_target = camera_video_url(db_manager, target_cam_id) or None
 
         return ChatResponse(
             status="success",
@@ -560,6 +650,36 @@ def text_to_speech(text: str):
         return Response(content=mp3_bytes, media_type="audio/mpeg")
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Lỗi phát giọng nói: {str(e)}")
+
+
+# ==============================================================================
+# CAMERA AO (Task 5): bat cung server, tat sach khi Ctrl+C. Bat bang ENABLE_VIRTUAL_CAMERAS=true trong .env
+# ==============================================================================
+from src.cv_engine.camera_manager import camera_manager, virtual_cameras_enabled
+from src.services import alert_bus
+from src.api.stream import router as stream_router
+from src.api.admin import router as admin_router
+
+# Task 7: /api/v1/cameras/status, /api/v1/alerts/stream (SSE), timeline, events/{id}/playback
+# Task 8: /api/v1/admin/* (web quan tri: dang nhap, upload, lich phat) - giao dien tai /admin.html
+# (phai dang ky TRUOC khi mount "/" ben duoi, neu khong se bi trang web nuot mat duong dan)
+app.include_router(stream_router)
+app.include_router(admin_router)
+
+
+@app.on_event("startup")
+def start_virtual_cameras():
+    if virtual_cameras_enabled():
+        if os.getenv("AGENT_PROACTIVE", "true").lower() != "false":
+            proactive_agent.start()      # dang ky truoc khi camera phat canh bao dau tien
+        camera_manager.start_all()
+
+
+@app.on_event("shutdown")
+def stop_virtual_cameras():
+    camera_manager.stop_all()
+    proactive_agent.stop()
+    alert_bus.get_bus().shutdown()
 
 
 # Mount thu muc web tai root '/' DE TRINH DUYET MO THANG VAO INDEX.HTML
