@@ -11,9 +11,9 @@ soạn đề xuất và email, rồi quay lại kiểm tra hiện trường. Con
 
 ## 🎬 Video demo (2 phút 28 giây)
 
-[![Xem video demo Agentic CCTV Warehouse](docs/demo/poster.jpg)](docs/demo/Video_Demo_AgenticCCTV.mp4)
+[![Xem video demo Agentic CCTV Warehouse](docs/demo/poster.jpg)](https://github.com/NguyenVanTruong123/agentic-cctv-warehouse/raw/main/docs/demo/Video_Demo_AgenticCCTV.mp4)
 
-Bấm vào ảnh để xem video: camera phát hiện vi phạm, Agent tự điều tra và soạn đề xuất,
+Bấm vào ảnh để tải video (1080p, 20 MB): camera phát hiện vi phạm, Agent tự điều tra và soạn đề xuất,
 quản đốc duyệt trên web hoặc qua Telegram, email kèm ảnh bằng chứng, Agent quay lại hiện trường,
 hỏi đáp tiếng Việt và báo cáo giao ca bằng file Word.
 
