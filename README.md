@@ -42,7 +42,7 @@ flowchart LR
 - **Trực ca chủ động** (`src/agent/proactive.py`): đồ thị LangGraph, công cụ *chỉ đọc*; chọn mức ưu tiên theo mức độ và số lần tái phạm.
 - **Xác minh bằng ảnh** (`vision.py`): mô tả hiện trường theo đúng quy định của từng loại lỗi; nghi báo nhầm thì gắn nhãn "Cần kiểm tra lại".
 - **Theo dõi sau cảnh báo**: hết vi phạm → đề xuất đóng; còn → đề xuất leo thang.
-- **Báo cáo giao ca** (`report.py`): số liệu tính từ database (không để LLM tự đếm), LLM viết nhận xét.
+- **Báo cáo giao ca** (`report.py`): số liệu tính từ database (không để LLM tự đếm), LLM viết nhận xét; sửa được trước khi gửi email hoặc **tải file Word** có bảng việc tồn và ảnh bằng chứng.
 - **Nhật ký Agent** (`journal.py`, trang `/agent.html`): thời gian phản ứng, số đề xuất, duyệt, bỏ qua.
 - **Chatbot tiếng Việt** (`graph.py`): tra cứu sự kiện, thống kê, quy chế, cập nhật trạng thái, soạn và gửi email, lập báo cáo; nói và nghe bằng giọng nói.
 

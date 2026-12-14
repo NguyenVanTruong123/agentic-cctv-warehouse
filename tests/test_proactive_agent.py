@@ -1,11 +1,15 @@
 """Agent truc ca: tu goi tool, nop phieu, co thoi gian nghi, loi LLM thi dung luat; duyet phai dang nhap."""
+import io
+
 import pytest
+from docx import Document
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
 
 from src.agent import proactive
 from src.agent.journal import Journal
 from src.agent.report import build_shift_report
+from src.agent.report_docx import build_docx
 from src.agent.vision import parse_verdict
 from src.database.db_manager import DatabaseManager
 from src.services import alert_bus
@@ -109,3 +113,11 @@ def test_nhat_ky_va_bao_cao_giao_ca(tmp_path):
 
 def test_doc_ket_qua_xac_minh_anh():
     assert parse_verdict('```json\n{"verdict": "dung", "description": "nguoi ao trang"}\n```')["verdict"] == "DUNG"
+
+
+def test_xuat_bao_cao_word(tmp_path):
+    db = DatabaseManager(str(tmp_path / "t.db"))
+    data = build_docx("BÁO CÁO GIAO CA\nTheo camera:\n  - CAM-04: 1\x01", "2026-01-01", db=db)
+    text = [p.text for p in Document(io.BytesIO(data)).paragraphs]
+    assert "BÁO CÁO GIAO CA AN TOÀN KHO NGÀY 2026-01-01" in text and "CAM-04: 1" in text
+    assert "Không còn việc tồn." in text

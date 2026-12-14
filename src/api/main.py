@@ -8,6 +8,7 @@ FastAPI Backend Gateway - May chu tich hop toan dien cho He thong Giam sat Kho T
 """
 
 import html
+from datetime import datetime
 import os
 import sys
 from pathlib import Path
@@ -28,6 +29,7 @@ from src.agent.tools import IS_ADMIN
 from src.agent.proactive import proactive_agent
 from src.agent.journal import journal
 from src.agent.report import build_shift_report
+from src.agent.report_docx import build_docx
 from src.api.admin import require_admin
 from src.api.stream import camera_video_url, resolve_event_video
 
@@ -368,6 +370,27 @@ def make_shift_report(date: Optional[str] = None):
     report = build_shift_report(date)
     journal.add("Lập báo cáo giao ca", f"Ngày {report['date']}: {report['stats']['tong_vi_pham']} vi phạm")
     return report
+
+
+class ShiftReportFileRequest(BaseModel):
+    body: str
+    date: Optional[str] = None
+
+
+@app.post("/api/v1/agent/shift-report/docx")
+def export_shift_report(req: ShiftReportFileRequest):
+    """Tai bao cao giao ca dang Word (noi dung nguoi dung da xem / sua tren web)."""
+    try:
+        date = datetime.strptime(req.date, "%Y-%m-%d").strftime("%Y-%m-%d") if req.date else None
+    except ValueError:
+        raise HTTPException(status_code=400, detail="date phải dạng YYYY-MM-DD")
+    if len(req.body) > 20000:
+        raise HTTPException(status_code=413, detail="Nội dung báo cáo quá dài")
+    name = f"bao_cao_giao_ca_{date or datetime.now().strftime('%Y-%m-%d')}.docx"
+    data = build_docx(req.body, date)
+    journal.add("Xuất báo cáo Word", name, actor="Người dùng")
+    return Response(content=data, headers={"Content-Disposition": f'attachment; filename="{name}"'},
+                    media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
 
 
 @app.post("/api/v1/agent/shift-report/send")

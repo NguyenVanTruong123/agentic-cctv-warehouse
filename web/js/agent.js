@@ -147,11 +147,34 @@ async function openShiftReport(btn) {
         send.disabled = false;
       }
     });
-    card.append(body, send);
+    const word = makeEl('button', 'btn btn-sm', '⬇ Tải file Word');
+    word.type = 'button';
+    word.style.cssText = 'margin-top:8px;margin-left:8px';
+    word.addEventListener('click', () => downloadReport(word, body.value, report.date));
+    card.append(body, send, word);
     el.messages.appendChild(card);
     card.scrollIntoView({ block: 'nearest' });
   } catch (e) {
     toast(`Không lập được báo cáo: ${e.message}`, 'error');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function downloadReport(btn, body, date) {
+  btn.disabled = true;
+  try {
+    const res = await fetch('/api/v1/agent/shift-report/docx', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body, date }),
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const link = makeEl('a');
+    link.href = URL.createObjectURL(await res.blob());
+    link.download = `bao_cao_giao_ca_${date}.docx`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  } catch (e) {
+    toast(`Không tải được file: ${e.message}`, 'error');
   } finally {
     btn.disabled = false;
   }
