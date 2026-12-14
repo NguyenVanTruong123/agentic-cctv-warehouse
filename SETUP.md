@@ -6,7 +6,7 @@
 ## 0. Vì sao cần file zip?
 
 Git **không chứa** video, ảnh bằng chứng và model AI (file quá lớn, đã bị loại trong `.gitignore`).
-Các file này được gửi riêng trong gói **`cctv_assets.zip`** (~250 MB). Thiếu gói này thì:
+Các file này được gửi riêng trong gói **`cctv_assets.zip`** (~260 MB). Thiếu gói này thì:
 - Web không phát được video camera.
 - Agent không gửi được ảnh bằng chứng.
 - Không phát hiện được vật cản (thiếu model `weights/pallet_*.pt`).
@@ -49,7 +49,9 @@ agentic-cctv-warehouse/
 │   ├── vatcanchanduongxenang.mp4                       (CAM-01)
 │   ├── vat_can_chan_duong_di_thoat_hiem_1.mp4          (CAM-02, video 1)
 │   ├── vat_can_chan_duong_di_thoat_hiem_2.mp4          (CAM-02, video 2)
-│   └── YTSave.to_YouTube_Media_DU4aGZdyJBI_warehouse-camera-hd-sdi_001_1080p.mp4  (CAM-03)
+│   ├── YTSave.to_YouTube_Media_DU4aGZdyJBI_warehouse-camera-hd-sdi_001_1080p.mp4  (CAM-03)
+│   ├── 4477607-hd_1280_720_30fps.mp4                   (CAM-04, video nền - ai cũng mặc áo phản quang)
+│   └── 10817415-hd_1280_720_30fps.mp4                  (CAM-04, video sự cố - 1 người không mặc áo)
 ├── storage/
 │   ├── cctv_videos/                    ← video đã render khung đỏ để phát trên web (từ zip)
 │   │   ├── vat_can_xe_nang_preview.mp4
@@ -71,7 +73,7 @@ agentic-cctv-warehouse/
 Get-ChildItem data/videos, storage/cctv_videos, weights -Filter *.* | Select-Object FullName, Length
 ```
 
-Phải thấy đủ 4 video gốc, 4 video preview và 2 file `.pt` trong `weights/`.
+Phải thấy đủ 6 video gốc, 4 video preview và 2 file `.pt` trong `weights/`.
 
 ## 4. Tạo môi trường Python & cài thư viện
 
@@ -139,7 +141,7 @@ báo realtime (SSE) sang web xem camera (khung đỏ, popup, âm báo).
 
 ```powershell
 pip install -r requirements.txt                 # có thêm imageio-ffmpeg (kèm sẵn ffmpeg) và pytest
-python scripts/seed_recordings.py               # cắt 3 video nền, đăng ký video vào thư viện, gắn video cho sự kiện mẫu
+python scripts/seed_recordings.py               # cắt 4 video nền, đăng ký video vào thư viện, gắn video cho sự kiện mẫu
 ```
 
 **Thêm vào `.env`:**

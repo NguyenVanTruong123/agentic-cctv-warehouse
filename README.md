@@ -1,118 +1,146 @@
-# 🏭 Agentic CCTV Warehouse: Multimodal Operations & Safety Agent
+# 🏭 Agentic CCTV Warehouse: AI Agent trực ca an toàn kho
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![LangGraph](https://img.shields.io/badge/Agent-LangGraph-orange.svg)](https://github.com/langchain-ai/langgraph)
 [![YOLOv8](https://img.shields.io/badge/CV-YOLOv8-green.svg)](https://github.com/ultralytics/ultralytics)
 [![FastAPI](https://img.shields.io/badge/Backend-FastAPI-teal.svg)](https://fastapi.tiangolo.com/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-> **Hệ thống Giám sát & Quản trị Vận hành Doanh nghiệp Tự động** kết hợp giữa **Thị giác máy tính (Computer Vision)** và **Tác nhân AI Đa phương thức (Multimodal Agentic AI)**. Tự động quét camera, phát hiện xâm nhập vùng nguy hiểm, lập chỉ mục sự kiện và hỗ trợ người quản trị truy vấn hội thoại theo thời gian thực.
-
----
-
-## 🌟 Tính Năng Nổi Bật (Key Features)
-
-- **🎥 Tự động hóa Giám sát (Event-Driven Video Ingestion):** Tự động quét video camera định kỳ (1 FPS), phát hiện người/vật thể vi phạm mà không làm tắc nghẽn hệ thống.
-- **🚨 Phát hiện Xâm nhập Vùng Nguy hiểm (Polygon Zone Intrusion):** Sử dụng mô hình YOLOv8 kết hợp thuật toán kiểm tra tọa độ bước chân (`foot_point`) trong đa giác phối cảnh (`PolygonZone`) bao quanh làn xe nâng / máy móc.
-- **⚡ Phản hồi Hội thoại Mili-giây (< 0.5s):** Chatbot tra cứu trực tiếp từ Sổ nhật ký sự kiện (`storage/events/events.json`), trả lời ngay lập tức kèm ảnh chụp bằng chứng khoanh đỏ và mốc thời gian vi phạm.
-- **⏪ Điều khiển Trình phát Dual-Mode:** Tự động điều khiển camera chuyển đổi giữa chế độ **[🔴 LIVE]** và chế độ **[⏪ PLAYBACK]**, tua video đến đúng số giây vi phạm.
+Camera phát hiện vi phạm, và **Agent tự xử lý mà không cần ai hỏi**: xem ảnh bằng chứng, tra lịch sử tái phạm, đọc quy chế,
+soạn đề xuất và email, rồi quay lại kiểm tra hiện trường. Con người giữ quyền quyết định cuối cùng.
 
 ---
 
-## 🏗️ Kiến Trúc Hệ Thống (System Architecture)
+## 🤖 Điểm khác một chatbot hỏi đáp
 
-```
-┌────────────────────────────────────────────────────────┐
-│             NVR / CCTV Video Feeds (mp4)               │
-└───────────────────────────┬────────────────────────────┘
-                            │ (Tự động nạp định kỳ)
-                            ▼
-┌────────────────────────────────────────────────────────┐
-│           COMPUTER VISION INGESTION ENGINE             │
-│  - VideoReader (1 FPS Frame Sampling)                  │
-│  - YOLOv8 Person Detection                             │
-│  - Polygon Zone Intrusion Verification                 │
-│  - Event Tracking & Evidence Annotator                 │
-└───────────────────────────┬────────────────────────────┘
-                            │ (Ghi nhật ký & Xuất ảnh)
-                            ▼
-┌────────────────────────────────────────────────────────┐
-│       STRUCTURED EVENT STORE & EVIDENCE STORAGE        │
-│  - storage/events/events.json                          │
-│  - storage/evidence/EVT-YYYYMMDD-XXX.jpg               │
-└───────────────────────────▲────────────────────────────┘
-                            │ (Truy vấn sự kiện tức thì)
-                            ▼
-┌────────────────────────────────────────────────────────┐
-│           LANGGRAPH AGENTIC ORCHESTRATOR               │
-│  - Intent Parsing & Tool Calling                       │
-│  - Synthesizing Summary & Citing Evidence              │
-└───────────────────────────▲────────────────────────────┘
-                            │ (Hỏi đáp đa phương thức)
-                            ▼
-┌────────────────────────────────────────────────────────┐
-│            FASTAPI BACKEND & DUAL-MODE UI              │
-│  - Khung trái: Video Player (Live <-> Playback)        │
-│  - Khung phải: Trò chuyện với Agent & Evidence Card    │
-└────────────────────────────────────────────────────────┘
+| | Chatbot thông thường | Agent trực ca trong dự án |
+|---|---|---|
+| Khi nào chạy | Khi người dùng hỏi | **Tự chạy** khi camera báo vi phạm hoặc sự kiện leo thang |
+| Cách làm | Trả lời 1 lượt | **Tự chọn công cụ** nhiều bước, hiện từng bước trên web |
+| Kiểm tra lại | Không | Xem ảnh để nghi ngờ báo nhầm; **quay lại hiện trường** sau 60 giây |
+| Hành động | Chỉ nói | Đề xuất gửi email / đóng sự kiện / leo thang, **chờ người duyệt** |
+| Dấu vết | Không | **Nhật ký** mọi việc Agent và người duyệt đã làm |
+
+```mermaid
+flowchart LR
+    CAM[Camera ảo + YOLOv8] -->|vi phạm| BUS[Alert bus]
+    BUS --> SEE[1. Xem ảnh bằng chứng<br/>Gemini]
+    SEE --> INV[2. Điều tra bằng công cụ<br/>lịch sử · quy chế · sổ sự kiện]
+    INV --> PRO[3. Đề xuất + bản thảo email]
+    PRO --> HUMAN{Quản đốc duyệt?}
+    HUMAN -->|Duyệt| MAIL[Gửi email<br/>sự kiện: Đang xử lý]
+    HUMAN -->|Bỏ qua| LOG[(Nhật ký Agent)]
+    PRO -->|sau 60 giây| FOLLOW{4. Còn vi phạm?}
+    FOLLOW -->|Hết| CLOSE[Đề xuất đóng sự kiện]
+    FOLLOW -->|Còn| ESC[Đề xuất báo quản lý cấp trên]
+    MAIL --> LOG
+    LOG --> REPORT[📋 Báo cáo giao ca]
 ```
 
+### Các khả năng của Agent
+
+- **Trực ca chủ động** (`src/agent/proactive.py`): đồ thị LangGraph, công cụ *chỉ đọc*; chọn mức ưu tiên theo mức độ và số lần tái phạm.
+- **Xác minh bằng ảnh** (`vision.py`): mô tả hiện trường theo đúng quy định của từng loại lỗi; nghi báo nhầm thì gắn nhãn "Cần kiểm tra lại".
+- **Theo dõi sau cảnh báo**: hết vi phạm → đề xuất đóng; còn → đề xuất leo thang.
+- **Báo cáo giao ca** (`report.py`): số liệu tính từ database (không để LLM tự đếm), LLM viết nhận xét.
+- **Nhật ký Agent** (`journal.py`, trang `/agent.html`): thời gian phản ứng, số đề xuất, duyệt, bỏ qua.
+- **Chatbot tiếng Việt** (`graph.py`): tra cứu sự kiện, thống kê, quy chế, cập nhật trạng thái, soạn và gửi email, lập báo cáo; nói và nghe bằng giọng nói.
+
+### An toàn khi để AI hành động
+
+- Agent trực ca **không có công cụ gửi email hay sửa dữ liệu**; việc đó chỉ xảy ra khi người đã đăng nhập bấm duyệt.
+- Chatbot bị từ chối gửi email / đổi trạng thái nếu chưa đăng nhập (kiểm tra trong code, không dựa vào lời nhắc).
+- LLM lỗi hoặc hết quota → Gemini chuyển sang DeepSeek; vẫn lỗi thì Agent ra đề xuất theo luật có sẵn.
+
 ---
 
-## 📂 Cấu Trúc Thư Mục (Project Structure)
+## 🎥 Giám sát camera
+
+- **Camera ảo** phát video nền lặp liên tục, video sự cố phát theo lịch; phân tích theo giờ thật, khung đỏ + popup + âm báo, xem lại có khung.
+- **Loại vi phạm:** đi vào làn xe nâng, vật cản làn xe nâng, vật cản lối thoát hiểm PCCC, không mặc áo phản quang.
+- **Trang quản trị** (`/admin.html`): tải video, lên lịch, quản lý camera, vẽ vùng và gắn luật, mức độ vi phạm.
+
+---
+
+## 🚀 Chạy thử
+
+Cần Python 3.10+ và gói `cctv_assets.zip` (video, model; không nằm trong git). Chi tiết: **[SETUP.md](SETUP.md)**.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+Expand-Archive -Path cctv_assets.zip -DestinationPath . -Force
+Copy-Item .env.example .env
+```
+
+Điền tối thiểu vào `.env`:
+
+```env
+GOOGLE_API_KEY=<gemini_api_key>
+ENABLE_VIRTUAL_CAMERAS=true
+ADMIN_PASSWORD=<mật khẩu quản trị>
+```
+
+```powershell
+python scripts/seed_recordings.py
+uvicorn src.api.main:app --port 8000
+```
+
+| Trang | Nội dung |
+|---|---|
+| http://localhost:8000 | Camera LIVE, chat, thẻ đề xuất của Agent, báo cáo giao ca |
+| http://localhost:8000/agent.html | Nhật ký Agent |
+| http://localhost:8000/admin.html | Quản trị camera và video |
+
+## 🎬 Kịch bản demo (khoảng 2 phút)
+
+Khi server đang chạy, phát video có người không mặc áo phản quang ở CAM-04:
+
+```powershell
+python scripts/play_incident.py CAM-04 REC-0009
+```
+
+1. Khung đỏ quanh người không mặc áo, popup vi phạm.
+2. Thẻ **Agent trực ca** hiện ra; mở "các bước đã làm" để xem Agent tự gọi công cụ.
+3. Chờ khoảng 1 phút: Agent quay lại và đề xuất đóng sự kiện.
+4. Bấm **📋 Báo cáo giao ca**, sau đó mở **📖 Nhật ký Agent**.
+
+Cùng camera, cùng lỗi thì Agent chỉ báo lại sau 5 phút (`AGENT_COOLDOWN_SECONDS`).
+
+## ⚙️ Cấu hình Agent (`.env`)
+
+| Biến | Mặc định | Ý nghĩa |
+|---|---|---|
+| `AGENT_PROACTIVE` | `true` | Bật Agent trực ca |
+| `AGENT_VISION` | `true` | Gửi ảnh bằng chứng cho Gemini xác minh (ảnh được gửi tới Google) |
+| `AGENT_FOLLOWUP_SECONDS` | `60` | Sau bao lâu Agent quay lại kiểm tra |
+| `AGENT_COOLDOWN_SECONDS` | `300` | Chống báo dồn |
+| `MANAGER_EMAIL` | (trống) | Nhận email leo thang và báo cáo giao ca |
+| `SMTP_*`, `DEFAULT_DISPATCH_RECIPIENT` | | Cần để gửi email thật |
+
+---
+
+## 📂 Cấu trúc
 
 ```text
-agentic-cctv-warehouse/
-├── config/
-│   └── cameras.json          # Cấu hình danh sách camera & tọa độ vùng đa giác nguy hiểm
-├── data/
-│   └── videos/               # Thư mục chứa các video camera gốc (.mp4)
-├── storage/
-│   ├── cctv_videos/          # Video phục vụ stream web
-│   ├── evidence/             # Ảnh chụp bằng chứng khoanh đỏ vi phạm
-│   └── events/               # Sổ nhật ký sự kiện vi phạm (events.json)
-├── src/
-│   ├── cv_engine/            # Module Thị giác máy tính (VideoReader, VideoScanner)
-│   ├── agent/                # Bộ não Agentic AI (LangGraph StateGraph, Tools, Prompts)
-│   └── api/                  # FastAPI Backend Server & Endpoints
-├── web/                      # Giao diện Frontend Dual-Mode
-├── docs/                     # Tài liệu thiết kế hệ thống (WBS, System Architecture...)
-├── requirements.txt          # Danh sách thư viện phụ thuộc
-└── .env.example              # Mẫu cấu hình biến môi trường
+src/agent/      Agent trực ca, xác minh ảnh, báo cáo, nhật ký, chatbot và công cụ
+src/cv_engine/  Camera ảo, YOLO, vùng/luật, theo dõi sự kiện
+src/api/        FastAPI: chat, sự kiện, SSE, quản trị
+src/database/   SQLite
+src/services/   Alert bus, email
+web/            Giao diện giám sát, quản trị, nhật ký
+tests/          Kiểm thử tự động: python -m pytest tests/
 ```
 
----
+## ⚠️ Giới hạn hiện tại
 
-## 🚀 Hướng Dẫn Cài Đặt & Chạy Thử (Quick Start)
+- Camera là **giả lập bằng video**; hệ thống có hỗ trợ webcam / RTSP nhưng demo dùng video.
+- Nhận diện áo phản quang dựa trên **tỉ lệ màu** trên thân người, chưa phải mô hình huấn luyện riêng; áo thường màu vàng/cam có thể bị tính là áo bảo hộ.
+- **Chưa đo precision / recall**; ngưỡng được chỉnh trên chính các video demo.
+- Xác minh ảnh bằng LLM có thể sai, vì vậy người duyệt luôn là bước cuối.
+- Đề xuất đang chờ duyệt lưu trong bộ nhớ, mất khi khởi động lại server (nhật ký vẫn còn).
 
-### 1. Khởi tạo môi trường ảo Python
-```powershell
-# Tạo môi trường ảo
-python -m venv .venv
+## 📜 Giấy phép
 
-# Kích hoạt trên Windows PowerShell
-.\.venv\Scripts\Activate.ps1
-
-# Nâng cấp pip và cài đặt thư viện
-pip install -r requirements.txt
-```
-
-### 2. Cấu hình biến môi trường
-Sao chép file `.env.example` thành `.env` và điền API Key:
-```env
-GOOGLE_API_KEY=your_gemini_api_key_here
-```
-
-### 3. Camera ảo & quét video
-```powershell
-# Đăng ký video nền + video sự cố vào thư viện (chạy 1 lần)
-python scripts/seed_recordings.py
-# Bật camera ảo cùng server: thêm ENABLE_VIRTUAL_CAMERAS=true vào .env rồi chạy server
-# Quét nhanh 1 video để nạp sự kiện (cùng detector + tracker của camera ảo)
-python scripts/scan_recording.py --camera CAM-03
-```
-
----
-
-## 📜 Giấy Phép (License)
-Dự án được phân phối dưới giấy phép [MIT License](LICENSE).
+[MIT License](LICENSE).

@@ -40,6 +40,8 @@ IDLE_CUTS = [
      "output": "cam02_idle.mp4", "note": "hanh lang trong, vat can xuat hien tu giay ~25"},
     {"camera_id": "CAM-03", "source": "YTSave.to_YouTube_Media_DU4aGZdyJBI_warehouse-camera-hd-sdi_001_1080p.mp4",
      "start": 9, "end": 27, "output": "cam03_idle.mp4", "note": "lan xe nang khong co nguoi (nguoi o giay 6-7)"},
+    {"camera_id": "CAM-04", "source": "4477607-hd_1280_720_30fps.mp4", "start": 0, "end": 14,
+     "output": "cam04_idle.mp4", "note": "moi nguoi deu mac ao phan quang"},
 ]
 
 # Video su co: dung nguyen video goc. `sample_events` = su kien MAU (events.json / quet cu) duoc ghi nhan
@@ -51,6 +53,7 @@ INCIDENTS = [
      "sample_events": ["EVT-20261021-001", "EVT-20261021-002"]},
     {"camera_id": "CAM-03", "file": "YTSave.to_YouTube_Media_DU4aGZdyJBI_warehouse-camera-hd-sdi_001_1080p.mp4",
      "sample_events": ["EVT-20261019-001"]},
+    {"camera_id": "CAM-04", "file": "10817415-hd_1280_720_30fps.mp4"},       # 1 nguoi khong mac ao phan quang
 ]
 
 
